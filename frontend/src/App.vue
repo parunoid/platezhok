@@ -50,7 +50,7 @@ const showcaseTitles: Record<string, string> = {
   ticket: 'Билет',
 }
 
-watch(path, () => {
+watch([path, () => session.signedIn], () => {
   if (showcaseCode.value) {
     document.title = `${showcaseTitles[showcaseCode.value]} — ПлатёжОК`
     return
@@ -153,33 +153,39 @@ onMounted(() => {
   <div class="page">
     <header class="top">
       <div class="brand-row">
-        <p class="brand">ПлатёжОК</p>
-        <p class="status">Процесс: {{ healthText[live] }}. База: {{ healthText[ready] }}.</p>
+        <a class="brand" href="/" @click.prevent="go('/')">ПлатёжОК</a>
       </div>
-      <div class="navs">
-        <nav aria-label="Витрины">
+      <nav aria-label="Разделы">
+        <a
+          href="/demo/studio"
+          :aria-current="showcaseCode === 'studio' ? 'page' : undefined"
+          @click.prevent="go('/demo/studio')"
+        >Студия</a>
+        <a
+          href="/demo/course"
+          :aria-current="showcaseCode === 'course' ? 'page' : undefined"
+          @click.prevent="go('/demo/course')"
+        >Курс</a>
+        <a
+          href="/demo/ticket"
+          :aria-current="showcaseCode === 'ticket' ? 'page' : undefined"
+          @click.prevent="go('/demo/ticket')"
+        >Билет</a>
+        <template v-if="session.signedIn">
           <a
-            href="/demo/studio"
-            :aria-current="showcaseCode === 'studio' ? 'page' : undefined"
-            @click.prevent="go('/demo/studio')"
-          >Студия</a>
+            href="/"
+            :aria-current="!showcaseCode && screen === 'inbox' ? 'page' : undefined"
+            @click.prevent="go('/')"
+          >Обращения</a>
           <a
-            href="/demo/course"
-            :aria-current="showcaseCode === 'course' ? 'page' : undefined"
-            @click.prevent="go('/demo/course')"
-          >Курс</a>
-          <a
-            href="/demo/ticket"
-            :aria-current="showcaseCode === 'ticket' ? 'page' : undefined"
-            @click.prevent="go('/demo/ticket')"
-          >Билет</a>
-        </nav>
-        <nav v-if="session.signedIn" aria-label="Кабинет">
-          <a href="/" @click.prevent="go('/')">Обращения</a>
-          <a href="/setup" @click.prevent="go('/setup')">Подключение</a>
+            href="/setup"
+            :aria-current="!showcaseCode && screen === 'setup' ? 'page' : undefined"
+            @click.prevent="go('/setup')"
+          >Подключение</a>
           <Button type="button" label="Выйти" severity="secondary" :disabled="loginBusy" @click="logout" />
-        </nav>
-      </div>
+        </template>
+      </nav>
+      <p class="status">Сервис {{ healthText[live] }}. База {{ healthText[ready] }}.</p>
     </header>
     <main id="content">
       <Showcase v-if="showcaseCode" :code="showcaseCode" />

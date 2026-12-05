@@ -2,7 +2,6 @@
 import { computed, ref, watch } from 'vue'
 import { api, ApiError } from './api'
 import { messageOf } from './labels'
-import { go } from './nav'
 import { parseCatalog } from './parse'
 import ProfilePicker from './ProfilePicker.vue'
 import { session } from './session'
@@ -103,15 +102,6 @@ watch(() => props.code, () => {
         <h1>{{ profile.name }}</h1>
         <p>{{ profile.trade }}. {{ profile.intake }}</p>
         <p>Префикс номеров: <span class="id">{{ profile.id_prefix }}</span></p>
-        <div class="links">
-          <a
-            v-for="item in catalog.profiles"
-            :key="item.code"
-            :href="item.path"
-            :aria-current="item.code === code ? 'page' : undefined"
-            @click.prevent="go(item.path)"
-          >{{ item.name }}</a>
-        </div>
       </section>
       <ProfilePicker v-if="session.signedIn" @changed="note = 'Профиль выбран. Отдельный код витрины не нужен.'" />
       <section v-else class="panel stack">

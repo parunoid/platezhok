@@ -11,15 +11,22 @@ _PAGE = """<!DOCTYPE html>
 <meta name="referrer" content="no-referrer">
 <title>Поддержка</title>
 <style nonce="{nonce}">
-body {{ margin: 0; background: #f4f6f8; color: #1f2933; font-family: system-ui, sans-serif; }}
-main {{ box-sizing: border-box; width: min(36rem, 100%); margin: 0 auto; padding: 1rem;
-  display: grid; gap: 0.75rem; }}
-form, section:not([hidden]) {{ background: #fff; border: 1px solid #d9e2ec; padding: 1rem;
-  display: grid; gap: 0.75rem; }}
+body {{ margin: 0; background: #f4f5f3; color: #1c2420; font: 16px/1.5 system-ui, sans-serif; }}
+main {{ box-sizing: border-box; width: min(40rem, 100%); margin: 0 auto; padding: 16px;
+  display: grid; gap: 24px; }}
+h1 {{ margin: 0; font-size: 24px; font-weight: 600; line-height: 1.3; }}
+p {{ margin: 0; }}
+form, section:not([hidden]) {{ background: #fff; border: 1px solid #d5dbd6; padding: 16px;
+  display: grid; gap: 12px; }}
 label {{ font-weight: 600; }}
 textarea, input, button {{ width: 100%; box-sizing: border-box; font: inherit; }}
-button {{ min-height: 2.5rem; }}
+textarea, input {{ border: 1px solid #d5dbd6; border-radius: 6px; padding: 8px 12px; }}
+button {{ min-height: 44px; border: 1px solid #1b5e45; border-radius: 6px; background: #1b5e45;
+  color: #fff; }}
+button:focus-visible, input:focus-visible, textarea:focus-visible {{
+  outline: 2px solid #1b5e45; outline-offset: 2px; }}
 .id {{ font-family: ui-monospace, monospace; overflow-wrap: anywhere; }}
+#ticket-error {{ color: #8a1f11; }}
 </style>
 </head>
 <body data-slug="{slug}" data-origins="{origins}">
@@ -200,6 +207,11 @@ def render_support_page(slug: str, origins: tuple[str, ...]) -> tuple[str, str]:
 def missing_page() -> str:
     return (
         '<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8">'
-        '<meta name="referrer" content="no-referrer"><title>Поддержка</title></head>'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        '<meta name="referrer" content="no-referrer"><title>Поддержка</title>'
+        "<style>body{margin:0;background:#f4f5f3;color:#1c2420;"
+        "font:16px/1.5 system-ui,sans-serif}"
+        "main{box-sizing:border-box;width:min(40rem,100%);margin:0 auto;padding:16px}"
+        "h1{margin:0;font-size:24px;font-weight:600}</style></head>"
         "<body><main><h1>Страница не найдена</h1></main></body></html>"
     )
