@@ -2,6 +2,7 @@ import json
 
 from platezhok.application.reads import ToolReply
 from platezhok.domain.money import minor_from_remote
+from platezhok.domain.refunds import is_marker
 from platezhok.domain.settlement import PaymentFact, RefundFact
 
 
@@ -74,7 +75,9 @@ def refund_fact(
     if expected_id is not None and refund_id != expected_id:
         return None, "wrong_order"
     amount_minor, currency = money
-    return RefundFact(refund_id, payment_id, status, amount_minor, currency), None
+    description = body.get("description")
+    marker = description if is_marker(description) else None
+    return RefundFact(refund_id, payment_id, status, amount_minor, currency, marker), None
 
 
 def _text(body: dict[str, object], key: str, limit: int) -> str | None:

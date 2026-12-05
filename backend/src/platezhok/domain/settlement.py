@@ -22,6 +22,7 @@ class RefundFact:
     status: str
     amount_minor: int
     currency: str
+    description: str | None = None
 
 
 @dataclass(frozen=True)

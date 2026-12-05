@@ -11,10 +11,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from platezhok.application.ports import DatabaseProbe
 from platezhok.config import AccessSettings
+from platezhok.domain.errors import OrderError
 from platezhok.infrastructure.db import unit
+from platezhok.infrastructure.execution import RefundGateway, reconcile_executing
 from platezhok.infrastructure.identity import bootstrap
 from platezhok.infrastructure.investigations import recover_interrupted
 from platezhok.presentation.cases import Investigator
+from platezhok.presentation.refunds import ReaderFactory as RefundReaderFactory
+from platezhok.presentation.refunds import WriterFactory
 from platezhok.presentation.routes import register_orders
 
 
@@ -35,6 +39,8 @@ def create_app(
     session_factory: sessionmaker[Session] | None = None,
     access_settings: AccessSettings | None = None,
     investigators: Investigator | None = None,
+    refund_readers: RefundReaderFactory | None = None,
+    refund_writers: WriterFactory | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -49,6 +55,17 @@ def create_app(
                     recover_interrupted(session, datetime.now(UTC))
             except SQLAlchemyError:
                 pass
+            gateway = RefundGateway(session_factory)
+            try:
+                gateway.release_reserved(datetime.now(UTC))
+            except SQLAlchemyError:
+                pass
+            if refund_readers is not None:
+                try:
+                    async with refund_readers() as reader:
+                        await reconcile_executing(gateway, reader, datetime.now(UTC))
+                except (OrderError, SQLAlchemyError):
+                    pass
         yield
         if engine is not None:
             engine.dispose()
@@ -62,7 +79,14 @@ def create_app(
     )
     app.state.database_probe = probe
     if session_factory is not None and access_settings is not None:
-        register_orders(app, session_factory, access_settings, investigators=investigators)
+        register_orders(
+            app,
+            session_factory,
+            access_settings,
+            investigators=investigators,
+            refund_readers=refund_readers,
+            refund_writers=refund_writers,
+        )
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

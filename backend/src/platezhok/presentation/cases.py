@@ -28,6 +28,7 @@ class CaseView(BaseModel):
     reason: str | None
     public_answer: str | None
     evidence_ids: list[uuid.UUID]
+    proposal_id: uuid.UUID | None = None
 
 
 async def run_case(
@@ -69,6 +70,7 @@ async def run_case(
             order_external_id=order.order_id,
             result=result,
             now=finished,
+            order=order,
         )
         add_audit(
             session,

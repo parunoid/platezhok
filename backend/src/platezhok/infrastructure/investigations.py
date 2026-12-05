@@ -8,6 +8,7 @@ from platezhok.application.agent import InvestigationResult
 from platezhok.domain.enums import ProposalState
 from platezhok.domain.errors import OrderError
 from platezhok.domain.investigation import can_start, fingerprint
+from platezhok.domain.orders import OrderContext
 from platezhok.infrastructure.evidence import record_reads
 from platezhok.infrastructure.models import (
     CaseRow,
@@ -105,6 +106,7 @@ def save_investigation(
     order_external_id: str,
     result: InvestigationResult,
     now: datetime,
+    order: OrderContext | None = None,
 ) -> tuple[uuid.UUID, ...]:
     case = session.get(CaseRow, case_id)
     run = session.get(InvestigationRun, run_id)
@@ -146,14 +148,23 @@ def save_investigation(
             )
         )
     if result.resolution.outcome in {"refund_proposal", "recover_payment"}:
+        payment_id = result.resolution.payment_id
+        revision = order.revision if order is not None else 0
         session.add(
             Proposal(
                 case_id=case_id,
                 shop_id=shop_id,
+                order_id=order_row_id,
                 state=ProposalState.PENDING.value,
                 version=1,
+                payment_id=payment_id,
                 amount_minor=result.resolution.amount_minor,
                 currency="RUB",
+                order_revision=revision,
+                order_amount_minor=order.amount_minor if order is not None else None,
+                order_source=order.source if order is not None else None,
+                snapshot_state=order.snapshot_state if order is not None else None,
+                decided_by=None,
                 created_at=now,
                 expires_at=now + timedelta(hours=24),
                 fingerprint=fingerprint(
@@ -161,6 +172,8 @@ def save_investigation(
                     result.resolution.outcome,
                     result.resolution.amount_minor,
                     tuple(str(item) for item in evidence_ids),
+                    payment_id=payment_id or "",
+                    revision=revision,
                 ),
             )
         )
@@ -211,6 +224,9 @@ def case_snapshot(session: Session, case_id: uuid.UUID) -> dict[str, object] | N
     evidence_ids = session.scalars(
         select(Evidence.id).where(Evidence.case_id == case.id).order_by(Evidence.recorded_at)
     ).all()
+    proposal_id = session.scalar(
+        select(Proposal.id).where(Proposal.case_id == case.id).order_by(Proposal.created_at)
+    )
     return {
         "id": case.id,
         "order_id": order.external_id if order is not None else "",
@@ -219,4 +235,5 @@ def case_snapshot(session: Session, case_id: uuid.UUID) -> dict[str, object] | N
         "reason": case.reason,
         "public_answer": case.public_answer,
         "evidence_ids": list(evidence_ids),
+        "proposal_id": proposal_id,
     }

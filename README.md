@@ -35,7 +35,7 @@ uv run --project backend platezhok diagnose agent
 
 `APP_MODE=demo` отключает эти команды.
 
-Параметры MCP и сверка заказа описаны в [docs/mcp.md](docs/mcp.md). Операторская сверка: `POST /api/v1/orders/{order_id}/reconciliation` с сессией и `X-CSRF-Token`.
+Параметры MCP и сверка заказа описаны в [docs/mcp.md](docs/mcp.md). Операторская сверка: `POST /api/v1/orders/{order_id}/reconciliation` с сессией и `X-CSRF-Token`. Одобренный возврат описан в [docs/refunds.md](docs/refunds.md).
 
 ## Проверки
 

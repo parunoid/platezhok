@@ -14,6 +14,12 @@ from platezhok.application.reads import (
     ToolReply,
 )
 from platezhok.application.reconciliation import ReadFailure, require_remote_id
+from platezhok.application.refunds import (
+    RefundCommand,
+    RefundCreated,
+    RefundRejected,
+    RefundUnclear,
+)
 from platezhok.domain.errors import OrderError
 from platezhok.domain.settlement import PaymentFact, RefundFact
 from platezhok.infrastructure.mcp_parse import (
@@ -23,6 +29,7 @@ from platezhok.infrastructure.mcp_parse import (
     refund_fact,
 )
 from platezhok.mcp_contract import (
+    CREATE_REFUND,
     GET_PAYMENT,
     GET_REFUND,
     LIST_PAYMENTS,
@@ -131,6 +138,49 @@ class McpPaymentReader:
             seen.add(nxt)
             cursor = nxt
         return _payments(found, False, "incomplete", evidence)
+
+
+class McpRefundWriter:
+    def __init__(self, caller: ToolCaller) -> None:
+        self._caller = caller
+
+    async def create_refund(self, command: RefundCommand) -> RefundCreated:
+        try:
+            arguments = command.arguments()
+        except ValueError as exc:
+            raise RefundRejected(str(exc), 0) from None
+        try:
+            reply = await self._caller.call(CREATE_REFUND, arguments)
+        except TimeoutError as exc:
+            raise RefundUnclear("mcp_timeout", 0) from exc
+        except ConnectionError as exc:
+            raise RefundUnclear("mcp_unavailable", 0) from exc
+        except OrderError as exc:
+            raise RefundUnclear("mcp_unavailable", 0) from exc
+        latency = _latency(reply)
+        if reply.is_error:
+            raise RefundRejected("tool_error", latency)
+        body = object_payload(reply)
+        if not isinstance(body, dict):
+            raise RefundUnclear("unclear", latency)
+        fact, reason = refund_fact(body, None)
+        if reason is not None or fact is None:
+            raise RefundUnclear("unclear", latency)
+        if fact.payment_id != command.payment_id or fact.amount_minor != command.amount_minor:
+            raise RefundUnclear("unclear", latency)
+        if fact.currency != "RUB" or fact.status not in {"pending", "succeeded", "canceled"}:
+            raise RefundUnclear("unclear", latency)
+        raw_description = body.get("description")
+        if raw_description is not None and raw_description != command.description:
+            raise RefundUnclear("unclear", latency)
+        return RefundCreated(
+            fact.refund_id,
+            fact.payment_id,
+            fact.status,
+            fact.amount_minor,
+            fact.currency,
+            latency,
+        )
 
 
 class ClosedPaymentWriter:
@@ -376,8 +426,7 @@ def _is_connect(exc: BaseException) -> bool:
     return isinstance(exc, httpx2.ConnectError | ConnectionError)
 
 
-@asynccontextmanager
-async def default_reader() -> AsyncIterator[McpPaymentReader]:
+def _live_caller() -> SdkToolCaller:
     from pydantic import ValidationError
 
     from platezhok.config import DiagnosticsSettings
@@ -395,7 +444,17 @@ async def default_reader() -> AsyncIterator[McpPaymentReader]:
         endpoint = settings.mcp_endpoint()
     except ValueError:
         raise OrderError("mcp_unavailable") from None
-    yield McpPaymentReader(SdkToolCaller(endpoint, token, settings.mcp_timeout_seconds))
+    return SdkToolCaller(endpoint, token, settings.mcp_timeout_seconds)
+
+
+@asynccontextmanager
+async def default_reader() -> AsyncIterator[McpPaymentReader]:
+    yield McpPaymentReader(_live_caller())
+
+
+@asynccontextmanager
+async def default_refund_writer() -> AsyncIterator[McpRefundWriter]:
+    yield McpRefundWriter(_live_caller())
 
 
 @contextmanager

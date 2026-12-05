@@ -15,6 +15,7 @@ from platezhok.domain.errors import CsvRejected, OrderError
 from platezhok.domain.investigation import clean_message
 from platezhok.domain.orders import OrderContext, OrderDraft, RefundPolicy
 from platezhok.infrastructure.db import unit
+from platezhok.infrastructure.execution import RefundGateway
 from platezhok.infrastructure.identity import (
     add_audit,
     check_csrf,
@@ -26,7 +27,7 @@ from platezhok.infrastructure.identity import (
     require_profile,
     select_profile,
 )
-from platezhok.infrastructure.mcp_gateway import default_reader
+from platezhok.infrastructure.mcp_gateway import default_reader, default_refund_writer
 from platezhok.infrastructure.models import Shop
 from platezhok.infrastructure.orders import (
     apply_upsert,
@@ -41,6 +42,16 @@ from platezhok.presentation.reconciliation import (
     ReaderFactory,
     ReconciliationView,
     run_reconciliation,
+)
+from platezhok.presentation.refunds import (
+    DecisionBody,
+    ProposalCard,
+    WriterFactory,
+    approve_refund,
+    proposal_card,
+)
+from platezhok.presentation.refunds import (
+    ReaderFactory as RefundReaderFactory,
 )
 
 COOKIE = "platezhok_session"
@@ -80,6 +91,18 @@ _STATUS = {
     "mcp_unavailable": 503,
     "mcp_timeout": 504,
     "mutations_closed": 409,
+    "already_decided": 409,
+    "operation_limited": 409,
+    "proposal_expired": 409,
+    "stale_proposal": 409,
+    "snapshot_stale": 409,
+    "context_unconfirmed": 409,
+    "not_refund": 409,
+    "refund_failed": 409,
+    "refund_unknown": 409,
+    "stale": 409,
+    "policy": 409,
+    "incomplete": 409,
 }
 
 
@@ -212,6 +235,8 @@ def register_orders(
     settings: AccessSettings,
     readers: ReaderFactory | None = None,
     investigators: Investigator | None = None,
+    refund_readers: RefundReaderFactory | None = None,
+    refund_writers: WriterFactory | None = None,
 ) -> None:
     limiter = LoginLimiter()
     router = APIRouter(prefix="/api/v1")
@@ -474,6 +499,87 @@ def register_orders(
             _user, record = current_operator(session, request.cookies.get(COOKIE, ""), now)
             profile = require_profile(session, record, None)
             return read_case(session, case_id, profile.id)
+
+    @router.post("/proposals/{proposal_id}/approve", response_model=ProposalCard)
+    async def approve_proposal(
+        proposal_id: uuid.UUID,
+        body: DecisionBody,
+        request: Request,
+    ) -> ProposalCard:
+        if settings.app_mode == "demo":
+            raise OrderError("demo_mode")
+        now = datetime.now(UTC)
+        with unit(session_factory) as session:
+            user, record = operator_write(session, request, now)
+            profile = require_profile(session, record, None)
+            actor = user.username
+            profile_id = profile.id
+        return await approve_refund(
+            session_factory,
+            refund_readers or default_reader,
+            refund_writers or default_refund_writer,
+            proposal_id,
+            profile_id=profile_id,
+            actor=actor,
+            version=body.version,
+            context_current=body.context_current,
+            now=now,
+        )
+
+    @router.post("/proposals/{proposal_id}/reject", response_model=ProposalCard)
+    def reject_proposal(
+        proposal_id: uuid.UUID,
+        body: DecisionBody,
+        request: Request,
+    ) -> ProposalCard:
+        if settings.app_mode == "demo":
+            raise OrderError("demo_mode")
+        now = datetime.now(UTC)
+        with unit(session_factory) as session:
+            user, record = operator_write(session, request, now)
+            profile = require_profile(session, record, None)
+            actor = user.username
+            profile_id = profile.id
+        RefundGateway(session_factory).reject(
+            proposal_id,
+            profile_id=profile_id,
+            actor=actor,
+            version=body.version,
+            now=now,
+        )
+        return proposal_card(session_factory, proposal_id, profile_id)
+
+    @router.post("/proposals/{proposal_id}/clarification", response_model=ProposalCard)
+    def clarify_proposal(
+        proposal_id: uuid.UUID,
+        body: DecisionBody,
+        request: Request,
+    ) -> ProposalCard:
+        if settings.app_mode == "demo":
+            raise OrderError("demo_mode")
+        now = datetime.now(UTC)
+        with unit(session_factory) as session:
+            user, record = operator_write(session, request, now)
+            profile = require_profile(session, record, None)
+            actor = user.username
+            profile_id = profile.id
+        RefundGateway(session_factory).clarify(
+            proposal_id,
+            profile_id=profile_id,
+            actor=actor,
+            version=body.version,
+            now=now,
+        )
+        return proposal_card(session_factory, proposal_id, profile_id)
+
+    @router.get("/proposals/{proposal_id}", response_model=ProposalCard)
+    def read_proposal(proposal_id: uuid.UUID, request: Request) -> ProposalCard:
+        now = datetime.now(UTC)
+        with unit(session_factory) as session:
+            _user, record = current_operator(session, request.cookies.get(COOKIE, ""), now)
+            profile = require_profile(session, record, None)
+            profile_id = profile.id
+        return proposal_card(session_factory, proposal_id, profile_id)
 
     app.include_router(router)
 

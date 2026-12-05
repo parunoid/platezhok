@@ -19,6 +19,7 @@ from platezhok.domain.investigation import (
     decide,
 )
 from platezhok.domain.orders import OrderContext, RefundPolicy
+from platezhok.domain.refunds import bind_refund_payment
 from platezhok.domain.settlement import PaymentFact, RefundFact, Settlement, assess, blocked
 
 INSTRUCTIONS = (
@@ -59,6 +60,7 @@ class _ProposeArgs(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     kind: str = Field(min_length=1, max_length=32)
     amount_minor: int | None = None
+    payment_id: str | None = Field(default=None, min_length=1, max_length=64)
 
 
 class _AskArgs(BaseModel):
@@ -107,6 +109,7 @@ class InvestigationResult:
 class _Request:
     outcome: str
     amount_minor: int | None
+    payment_id: str | None = None
 
 
 def tool_specs() -> list[dict[str, object]]:
@@ -141,7 +144,10 @@ def _parameters(model: type[BaseModel]) -> dict[str, object]:
 
 def _plain_property(value: object) -> dict[str, object]:
     if isinstance(value, dict) and "anyOf" in value:
-        return {"type": "integer"}
+        kinds = [item.get("type") for item in value["anyOf"] if isinstance(item, dict)]
+        if "integer" in kinds:
+            return {"type": "integer"}
+        return {"type": "string"}
     if not isinstance(value, dict):
         return {"type": "string"}
     plain: dict[str, object] = {}
@@ -246,6 +252,7 @@ async def investigate(
             order_id=order.order_id,
             checks_done=checks_done,
         )
+        resolution = _with_payment(resolution, desk, requested.payment_id)
     verified = tuple(item for item in desk.evidence if item.ok)
     return InvestigationResult(
         resolution,
@@ -255,6 +262,43 @@ async def investigate(
         desk.calls,
         llm_latency,
         provider_code,
+    )
+
+
+def _with_payment(
+    resolution: Resolution,
+    desk: "_Desk",
+    requested_payment: str | None,
+) -> Resolution:
+    if resolution.outcome != "refund_proposal" or resolution.amount_minor is None:
+        return resolution
+    refunds: list[RefundFact] = []
+    for payment_id in sorted(desk.allowed):
+        listed = desk.refunds.get(payment_id)
+        if listed is not None:
+            refunds.extend(listed.facts)
+    payment_id, reason = bind_refund_payment(
+        tuple(desk.payments[item] for item in sorted(desk.payments)),
+        tuple(refunds),
+        resolution.amount_minor,
+        desk.allowed,
+        requested_payment,
+    )
+    if payment_id is None:
+        return Resolution(
+            "escalate",
+            CaseState.ESCALATED.value,
+            f"Обращение по заказу {desk.order.order_id} передано оператору.",
+            reason or "ambiguous",
+            None,
+        )
+    return Resolution(
+        resolution.outcome,
+        resolution.case_state,
+        resolution.public_answer,
+        resolution.reason,
+        resolution.amount_minor,
+        payment_id,
     )
 
 
@@ -378,7 +422,11 @@ class _Desk:
             return _policy_body(self.policy), (), None
         if name == "propose_resolution":
             assert isinstance(parsed, _ProposeArgs)
-            return {"accepted": False}, (), _Request(parsed.kind, parsed.amount_minor)
+            return (
+                {"accepted": False},
+                (),
+                _Request(parsed.kind, parsed.amount_minor, parsed.payment_id),
+            )
         if name == "request_information":
             return {"accepted": False}, (), _Request("ask", None)
         if name == "escalate":

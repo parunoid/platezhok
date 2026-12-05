@@ -6,7 +6,7 @@
 
 На магазин одновременно допускается два расследования. Третье получает `429` и `investigation_limited`.
 
-Модель сама выбирает порядок инструментов `get_order_context`, `inspect_payment`, `inspect_refunds`, `get_refund_status`, `get_business_policy`, `propose_resolution`, `request_information` и `escalate`. После её остановки сервер дочитывает заказ, политику, каждый платёж заказа и список возвратов, если ещё есть лимит. `create_payment`, `create_refund` и `create_invoice` в модель не передаются.
+Модель сама выбирает порядок инструментов `get_order_context`, `inspect_payment`, `inspect_refunds`, `get_refund_status`, `get_business_policy`, `propose_resolution`, `request_information` и `escalate`. После её остановки сервер дочитывает заказ, политику, каждый платёж заказа и список возвратов, если ещё есть лимит. `create_payment`, `create_refund` и `create_invoice` в модель не передаются. Возврат после одобрения оператора выполняет отдельный серверный путь, не агент.
 
 Сумма, статус и текст ответа собирает сервер. Непроверенный `evidence_id`, чужой платёж и свободный текст модели в ответ не попадают. Возврат и новая оплата на этом шаге не создаются: сохраняется только предложение `pending` с отпечатком.
 

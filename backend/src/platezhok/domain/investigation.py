@@ -23,6 +23,7 @@ class Resolution:
     public_answer: str
     reason: str | None
     amount_minor: int | None
+    payment_id: str | None = None
 
 
 def clean_message(value: object) -> str:
@@ -43,8 +44,18 @@ def fingerprint(
     outcome: str,
     amount_minor: int | None,
     evidence_ids: tuple[str, ...],
+    *,
+    payment_id: str = "",
+    revision: int = 0,
 ) -> str:
-    parts = [order_id, outcome, str(amount_minor or 0), *sorted(evidence_ids)]
+    parts = [
+        order_id,
+        payment_id,
+        outcome,
+        str(amount_minor or 0),
+        str(revision),
+        *sorted(evidence_ids),
+    ]
     return hashlib.sha256("|".join(parts).encode()).hexdigest()
 
 

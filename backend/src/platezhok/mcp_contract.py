@@ -1,3 +1,4 @@
+CREATE_REFUND = "create_refund"
 GET_PAYMENT = "get_payment"
 GET_REFUND = "get_refund"
 LIST_PAYMENTS = "get_payments"
