@@ -141,3 +141,40 @@ export type OrderRow = {
   status: string
   snapshot_state: string
 }
+
+export type DemoOrder = {
+  order_id: string
+  amount_minor: number
+  status: string
+  fulfillment_status: string
+  source: string
+}
+
+export type DemoScenario = {
+  code: string
+  profile: string
+  title: string
+  summary: string
+  expectation: string
+  orders: DemoOrder[]
+}
+
+export type DemoProfile = {
+  code: string
+  name: string
+  trade: string
+  channel: string
+  intake: string
+  id_prefix: string
+  path: string
+}
+
+export type DemoCatalog = {
+  mode: 'replay'
+  synthetic: true
+  live: false
+  shop_count: 1
+  shop_note: string
+  profiles: DemoProfile[]
+  scenarios: DemoScenario[]
+}

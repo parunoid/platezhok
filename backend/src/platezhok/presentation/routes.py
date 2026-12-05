@@ -46,6 +46,7 @@ from platezhok.infrastructure.orders import (
     order_scope,
 )
 from platezhok.presentation.cases import CaseView, Investigator, read_case, run_case, run_existing
+from platezhok.presentation.demo import register_demo
 from platezhok.presentation.desk import McpCheck, register_desk
 from platezhok.presentation.reconciliation import (
     ReaderFactory,
@@ -673,6 +674,7 @@ def register_orders(
             )
         return ProposalCard.model_validate(payload)
 
+    register_demo(router)
     register_desk(router, session_factory, settings, mcp_checks)
     register_support(app, router, session_factory, settings, investigators)
     app.include_router(router)

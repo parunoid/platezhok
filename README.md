@@ -14,7 +14,9 @@ curl -fsS http://127.0.0.1:8080/health/live
 curl -fsS http://127.0.0.1:8080/health/ready
 ```
 
-Веб-оболочка открывается на http://127.0.0.1:8080. Кабинет оператора описан в [docs/operator.md](docs/operator.md), приём заказов — в [docs/integration.md](docs/integration.md), страница поддержки — в [docs/support.md](docs/support.md). Пароль оператора и ключи профилей задаются только в `.env`.
+Веб-оболочка открывается на http://127.0.0.1:8080. Кабинет оператора описан в [docs/operator.md](docs/operator.md), приём заказов — в [docs/integration.md](docs/integration.md), страница поддержки — в [docs/support.md](docs/support.md), три витрины — в [docs/demo.md](docs/demo.md). Пароль оператора и ключи профилей задаются только в `.env`.
+
+Витрины Студия, Курс и Билет открываются на `/demo/studio`, `/demo/course` и `/demo/ticket`. Это один магазин и синтетический replay: каталог не содержит живых платёжных ID. `platezhok seed` без `--confirm` ничего не записывает и не вызывает создание платежа, счёта или возврата.
 
 ## Диагностика
 

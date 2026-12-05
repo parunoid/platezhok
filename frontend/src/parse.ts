@@ -1,5 +1,9 @@
 import type {
   CaseList,
+  DemoCatalog,
+  DemoOrder,
+  DemoProfile,
+  DemoScenario,
   Dossier,
   McpCheck,
   OrderRow,
@@ -539,5 +543,121 @@ function parseRun(value: unknown): Dossier['run'] | null {
     llm_latency_ms: latency,
     started_at: started,
     finished_at: finished,
+  }
+}
+
+function parseDemoOrder(value: unknown): DemoOrder | null {
+  const body = record(value)
+  if (!body) {
+    return null
+  }
+  const orderId = text(body.order_id)
+  const amount = integer(body.amount_minor)
+  const status = text(body.status)
+  const fulfillment = text(body.fulfillment_status)
+  const source = text(body.source)
+  if (
+    !orderId ||
+    amount === undefined ||
+    amount === null ||
+    amount <= 0 ||
+    !status ||
+    !fulfillment ||
+    !source
+  ) {
+    return null
+  }
+  return {
+    order_id: orderId,
+    amount_minor: amount,
+    status,
+    fulfillment_status: fulfillment,
+    source,
+  }
+}
+
+function parseDemoScenario(value: unknown): DemoScenario | null {
+  const body = record(value)
+  if (!body || !Array.isArray(body.orders)) {
+    return null
+  }
+  const code = text(body.code)
+  const profile = text(body.profile)
+  const title = text(body.title)
+  const summary = text(body.summary)
+  const expectation = text(body.expectation)
+  const orders = body.orders.map(parseDemoOrder)
+  if (!code || !profile || !title || !summary || !expectation || orders.some((item) => !item)) {
+    return null
+  }
+  return {
+    code,
+    profile,
+    title,
+    summary,
+    expectation,
+    orders: orders.filter((item): item is DemoOrder => item !== null),
+  }
+}
+
+function parseDemoProfile(value: unknown): DemoProfile | null {
+  const body = record(value)
+  if (!body) {
+    return null
+  }
+  const code = text(body.code)
+  const name = text(body.name)
+  const trade = text(body.trade)
+  const channel = text(body.channel)
+  const intake = text(body.intake)
+  const prefix = text(body.id_prefix)
+  const path = text(body.path)
+  if (!code || !name || !trade || !channel || !intake || !prefix || !path?.startsWith('/demo/')) {
+    return null
+  }
+  return {
+    code,
+    name,
+    trade,
+    channel,
+    intake,
+    id_prefix: prefix,
+    path,
+  }
+}
+
+export function parseCatalog(value: unknown): DemoCatalog | null {
+  const body = record(value)
+  if (!body || !Array.isArray(body.profiles) || !Array.isArray(body.scenarios)) {
+    return null
+  }
+  if (
+    body.mode !== 'replay' ||
+    body.synthetic !== true ||
+    body.live !== false ||
+    body.shop_count !== 1
+  ) {
+    return null
+  }
+  const shopNote = text(body.shop_note)
+  const profiles = body.profiles.map(parseDemoProfile)
+  const scenarios = body.scenarios.map(parseDemoScenario)
+  if (!shopNote || profiles.some((item) => !item) || scenarios.some((item) => !item)) {
+    return null
+  }
+  const parsedProfiles = profiles.filter((item): item is DemoProfile => item !== null)
+  const parsedScenarios = scenarios.filter((item): item is DemoScenario => item !== null)
+  const codes = parsedProfiles.map((item) => item.code).join(',')
+  if (codes !== 'studio,course,ticket' || parsedScenarios.length < 24) {
+    return null
+  }
+  return {
+    mode: 'replay',
+    synthetic: true,
+    live: false,
+    shop_count: 1,
+    shop_note: shopNote,
+    profiles: parsedProfiles,
+    scenarios: parsedScenarios,
   }
 }

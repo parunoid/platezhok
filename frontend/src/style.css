@@ -22,11 +22,21 @@ body {
   gap: 0.75rem 1.5rem;
 }
 
-.brand-row {
+.brand-row,
+.navs,
+.links {
   display: flex;
   flex-wrap: wrap;
-  align-items: baseline;
   gap: 0.5rem 1.25rem;
+}
+
+.brand-row {
+  align-items: baseline;
+}
+
+.navs,
+.links {
+  align-items: center;
 }
 
 .brand,
@@ -196,19 +206,42 @@ td {
 
 h1,
 h2,
+h3,
 p {
   margin-block: 0;
+}
+
+.banner {
+  background: #fff7e8;
+  border: 1px solid #e6c98a;
+  padding: 0.75rem 1rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
+.links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2.5rem;
+}
+
+a[aria-current='page'] {
+  font-weight: 700;
 }
 
 @media (max-width: 720px) {
   .top,
   .section-head,
   .actions,
+  .navs,
+  .links,
   nav {
     align-items: stretch;
   }
 
   .actions,
+  .navs,
+  .links,
   nav {
     display: grid;
   }

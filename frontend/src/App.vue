@@ -10,6 +10,7 @@ import { messageOf } from './labels'
 import { go, path } from './nav'
 import { readCsrf, session } from './session'
 import SetupWizard from './SetupWizard.vue'
+import Showcase from './Showcase.vue'
 
 type HealthName = 'live' | 'ready' | 'not_ready' | 'unavailable'
 
@@ -31,6 +32,8 @@ const caseMatch = computed(() =>
   /^\/cases\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(path.value),
 )
 const caseId = computed(() => caseMatch.value?.[1] ?? '')
+const showcaseMatch = computed(() => /^\/demo\/(studio|course|ticket)$/.exec(path.value))
+const showcaseCode = computed(() => showcaseMatch.value?.[1] ?? '')
 const screen = computed(() => {
   if (path.value === '/setup') {
     return 'setup'
@@ -41,7 +44,17 @@ const screen = computed(() => {
   return 'inbox'
 })
 
+const showcaseTitles: Record<string, string> = {
+  studio: 'Студия',
+  course: 'Курс',
+  ticket: 'Билет',
+}
+
 watch(path, () => {
+  if (showcaseCode.value) {
+    document.title = `${showcaseTitles[showcaseCode.value]} — ПлатёжОК`
+    return
+  }
   if (!session.signedIn) {
     document.title = 'Вход — ПлатёжОК'
     return
@@ -143,14 +156,34 @@ onMounted(() => {
         <p class="brand">ПлатёжОК</p>
         <p class="status">Процесс: {{ healthText[live] }}. База: {{ healthText[ready] }}.</p>
       </div>
-      <nav v-if="session.signedIn" aria-label="Кабинет">
-        <a href="/" @click.prevent="go('/')">Обращения</a>
-        <a href="/setup" @click.prevent="go('/setup')">Подключение</a>
-        <Button type="button" label="Выйти" severity="secondary" :disabled="loginBusy" @click="logout" />
-      </nav>
+      <div class="navs">
+        <nav aria-label="Витрины">
+          <a
+            href="/demo/studio"
+            :aria-current="showcaseCode === 'studio' ? 'page' : undefined"
+            @click.prevent="go('/demo/studio')"
+          >Студия</a>
+          <a
+            href="/demo/course"
+            :aria-current="showcaseCode === 'course' ? 'page' : undefined"
+            @click.prevent="go('/demo/course')"
+          >Курс</a>
+          <a
+            href="/demo/ticket"
+            :aria-current="showcaseCode === 'ticket' ? 'page' : undefined"
+            @click.prevent="go('/demo/ticket')"
+          >Билет</a>
+        </nav>
+        <nav v-if="session.signedIn" aria-label="Кабинет">
+          <a href="/" @click.prevent="go('/')">Обращения</a>
+          <a href="/setup" @click.prevent="go('/setup')">Подключение</a>
+          <Button type="button" label="Выйти" severity="secondary" :disabled="loginBusy" @click="logout" />
+        </nav>
+      </div>
     </header>
     <main id="content">
-      <form v-if="!session.signedIn" class="panel stack form-col" @submit.prevent="login">
+      <Showcase v-if="showcaseCode" :code="showcaseCode" />
+      <form v-else-if="!session.signedIn" class="panel stack form-col" @submit.prevent="login">
         <h1>Вход оператора</h1>
         <p>Пароль и ключи остаются на сервере.</p>
         <label for="username">Логин</label>
