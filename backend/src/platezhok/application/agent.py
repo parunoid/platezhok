@@ -447,8 +447,29 @@ class _Desk:
             listed = await self.reader.list_refunds(parsed.payment_id)
             return self._refunds(parsed.payment_id, listed)
         assert isinstance(parsed, _RefundArgs)
+        for payment_id in sorted(self.allowed):
+            if payment_id in self.refunds or self.calls >= MAX_CALLS:
+                continue
+            await self.execute(
+                ModelCall(
+                    f"server-refunds-{payment_id}",
+                    "inspect_refunds",
+                    json.dumps({"payment_id": payment_id}),
+                )
+            )
+        if self.failed or parsed.refund_id not in self._listed_refunds():
+            return {"error": "outside_scope"}, (), None
         read = await self.reader.get_refund(parsed.refund_id)
         return self._status(read)
+
+    def _listed_refunds(self) -> set[str]:
+        return {
+            fact.refund_id
+            for listed in self.refunds.values()
+            if listed.complete and listed.reason is None
+            for fact in listed.facts
+            if fact.payment_id in self.allowed
+        }
 
     def _payment(
         self,

@@ -285,6 +285,7 @@ async def test_foreign_refund_amount_is_dropped() -> None:
         None,
         (ToolEvidence("get_refund", 3, "refund-9", True, "succeeded", 777777, "RUB"),),
     )
+    reader = Reader({"pay-1": _paid("pay-1", 10000)}, statuses={"refund-9": read})
     result = await investigate(
         Script(
             [
@@ -292,7 +293,7 @@ async def test_foreign_refund_amount_is_dropped() -> None:
                 (ModelCall("end", "propose_resolution", '{"kind": "status_answer"}'),),
             ]
         ),
-        Reader({"pay-1": _paid("pay-1", 10000)}, statuses={"refund-9": read}),
+        reader,
         order=_order(),
         policy=_policy(),
         message="статус возврата",
@@ -301,8 +302,49 @@ async def test_foreign_refund_amount_is_dropped() -> None:
     rendered = result.resolution.public_answer
     assert "777777" not in rendered
     assert foreign_payment not in rendered
+    assert ("get_refund", "refund-9") not in reader.calls
     assert all(item.subject != "refund-9" for item in result.evidence)
     assert result.resolution.outcome == "status_answer"
+
+
+async def test_listed_refund_status_is_read_after_the_allowlist() -> None:
+    fact = RefundFact("refund-1", "pay-1", "succeeded", 1000, "RUB")
+    reader = Reader(
+        {"pay-1": _paid("pay-1", 10000)},
+        {
+            "pay-1": RefundList(
+                (fact,),
+                True,
+                None,
+                (ToolEvidence("get_refunds", 5, "pay-1", True, None, None, None),),
+            )
+        },
+        {
+            "refund-1": RefundRead(
+                fact,
+                None,
+                (ToolEvidence("get_refund", 3, "refund-1", True, "succeeded", 1000, "RUB"),),
+            )
+        },
+    )
+    result = await investigate(
+        Script(
+            [
+                (ModelCall("peek", "get_refund_status", '{"refund_id": "refund-1"}'),),
+                (ModelCall("end", "propose_resolution", '{"kind": "status_answer"}'),),
+            ]
+        ),
+        reader,
+        order=_order(),
+        policy=_policy(),
+        message="статус возврата",
+        max_output_tokens=200,
+    )
+    listed_at = reader.calls.index(("get_refunds", "pay-1"))
+    status_at = reader.calls.index(("get_refund", "refund-1"))
+    assert listed_at < status_at
+    assert result.resolution.outcome == "status_answer"
+    assert "10.00 RUB" in result.resolution.public_answer
 
 
 async def test_missing_payment_escalates_without_a_status() -> None:

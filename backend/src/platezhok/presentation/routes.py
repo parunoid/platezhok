@@ -1,3 +1,4 @@
+import threading
 import time
 import uuid
 from collections.abc import Callable
@@ -135,18 +136,36 @@ _STATUS = {
 class LoginLimiter:
     def __init__(self) -> None:
         self._failures: dict[str, list[float]] = {}
+        self._attempts: list[float] = []
+        self._inflight = 0
+        self._lock = threading.Lock()
 
     def allow(self, username: str) -> bool:
         now = time.monotonic()
-        recent = [item for item in self._failures.get(username, []) if now - item < 600]
-        self._failures[username] = recent
-        return len(recent) < 8
+        with self._lock:
+            self._attempts = [item for item in self._attempts if now - item < 600]
+            recent = [item for item in self._failures.get(username, []) if now - item < 600]
+            if recent:
+                self._failures[username] = recent
+            else:
+                self._failures.pop(username, None)
+            if len(recent) >= 8 or len(self._attempts) >= 20 or self._inflight >= 1:
+                return False
+            self._attempts.append(now)
+            self._inflight += 1
+            return True
+
+    def release(self) -> None:
+        with self._lock:
+            self._inflight = max(0, self._inflight - 1)
 
     def fail(self, username: str) -> None:
-        self._failures.setdefault(username, []).append(time.monotonic())
+        with self._lock:
+            self._failures.setdefault(username, []).append(time.monotonic())
 
     def clear(self, username: str) -> None:
-        self._failures.pop(username, None)
+        with self._lock:
+            self._failures.pop(username, None)
 
 
 class LoginBody(BaseModel):
@@ -292,24 +311,27 @@ def register_orders(
             raise OrderError("login_limited")
         now = datetime.now(UTC)
         try:
-            with unit(session_factory) as session:
-                token, csrf = open_session(
-                    session, body.username, body.password.get_secret_value(), now
-                )
-                user, record = current_operator(session, token, now)
-                add_audit(session, user.shop_id, user.username, "login", None, None, now)
-                view = SessionView.model_validate(
-                    session_view(
-                        user.username, record.active_profile_id, profiles_for(session, user)
+            try:
+                with unit(session_factory) as session:
+                    token, csrf = open_session(
+                        session, body.username, body.password.get_secret_value(), now
                     )
-                ).model_dump(mode="json")
-        except OrderError:
-            limiter.fail(body.username)
-            raise
-        limiter.clear(body.username)
-        response = JSONResponse(content={**view, "csrf_token": csrf})
-        set_auth_cookies(response, token, csrf, secure)
-        return response
+                    user, record = current_operator(session, token, now)
+                    add_audit(session, user.shop_id, user.username, "login", None, None, now)
+                    view = SessionView.model_validate(
+                        session_view(
+                            user.username, record.active_profile_id, profiles_for(session, user)
+                        )
+                    ).model_dump(mode="json")
+            except OrderError:
+                limiter.fail(body.username)
+                raise
+            limiter.clear(body.username)
+            response = JSONResponse(content={**view, "csrf_token": csrf})
+            set_auth_cookies(response, token, csrf, secure)
+            return response
+        finally:
+            limiter.release()
 
     @router.delete("/session")
     def logout(request: Request) -> JSONResponse:

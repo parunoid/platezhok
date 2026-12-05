@@ -288,4 +288,8 @@ def test_closed_frame_ancestors_when_unset() -> None:
         page = client.get("/support/test-shop")
     assert page.status_code == 200
     assert page.headers["x-frame-options"] == "DENY"
-    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    policy = page.headers["content-security-policy"]
+    assert policy.startswith("default-src 'none'")
+    assert "script-src 'self'" in policy
+    assert "base-uri 'none'" in policy
+    assert "frame-ancestors 'none'" in policy

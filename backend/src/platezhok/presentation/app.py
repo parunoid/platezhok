@@ -111,9 +111,11 @@ def create_app(
         response.headers["Cache-Control"] = "no-store"
         if request.url.path.startswith("/support/"):
             policy = response.headers.get("content-security-policy", "")
-            if "frame-ancestors" not in policy or "frame-ancestors 'none'" in policy:
+            if "frame-ancestors" not in policy:
                 response.headers["X-Frame-Options"] = "DENY"
                 response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+            elif "frame-ancestors 'none'" in policy:
+                response.headers["X-Frame-Options"] = "DENY"
             return response
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
