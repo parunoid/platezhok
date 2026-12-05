@@ -108,9 +108,15 @@ def create_app(
         response = await call_next(request)
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        if request.url.path.startswith("/support/"):
+            policy = response.headers.get("content-security-policy", "")
+            if "frame-ancestors" not in policy or "frame-ancestors 'none'" in policy:
+                response.headers["X-Frame-Options"] = "DENY"
+                response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+            return response
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
-        response.headers["Cache-Control"] = "no-store"
         return response
 
     @app.get("/health/live", response_model=LiveBody)

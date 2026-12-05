@@ -9,6 +9,7 @@ from platezhok.domain.enums import ProposalState
 from platezhok.domain.errors import OrderError
 from platezhok.domain.investigation import can_start, fingerprint
 from platezhok.domain.orders import OrderContext
+from platezhok.domain.support import WAITING_ANSWER
 from platezhok.infrastructure.evidence import record_reads
 from platezhok.infrastructure.models import (
     CaseRow,
@@ -20,6 +21,7 @@ from platezhok.infrastructure.models import (
     Shop,
     ToolInvocation,
 )
+from platezhok.infrastructure.orders import get_order
 
 
 def active_investigations(session: Session, shop_id: uuid.UUID) -> int:
@@ -94,6 +96,78 @@ def open_investigation(
         )
     )
     return case_id, run_id
+
+
+def queue_support_case(
+    session: Session,
+    *,
+    shop_id: uuid.UUID,
+    profile_id: uuid.UUID,
+    order_row_id: uuid.UUID,
+    message: str,
+    now: datetime,
+) -> uuid.UUID:
+    case_id = uuid.uuid4()
+    session.add(
+        CaseRow(
+            id=case_id,
+            shop_id=shop_id,
+            profile_id=profile_id,
+            order_id=order_row_id,
+            state="waiting",
+            message=message,
+            outcome=None,
+            public_answer=WAITING_ANSWER,
+            reason="operator_review",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    session.flush()
+    return case_id
+
+
+def claim_waiting_case(
+    session: Session,
+    case_id: uuid.UUID,
+    profile_id: uuid.UUID,
+    now: datetime,
+) -> tuple[uuid.UUID, uuid.UUID, OrderContext, uuid.UUID, uuid.UUID, str]:
+    if session.get_bind().dialect.name == "postgresql":
+        shop_id = session.scalar(select(CaseRow.shop_id).where(CaseRow.id == case_id))
+        if shop_id is not None:
+            session.execute(select(Shop.id).where(Shop.id == shop_id).with_for_update())
+    case = session.get(CaseRow, case_id)
+    if case is None:
+        raise OrderError("not_found")
+    if case.profile_id != profile_id:
+        raise OrderError("profile_scope")
+    if case.state != "waiting" or case.reason != "operator_review" or case.order_id is None:
+        raise OrderError("not_waiting")
+    if not can_start(active_investigations(session, case.shop_id)):
+        raise OrderError("investigation_limited")
+    order_row = session.get(OrderRow, case.order_id)
+    if order_row is None:
+        raise OrderError("not_found")
+    run_id = uuid.uuid4()
+    case.state = "investigating"
+    case.updated_at = now
+    session.add(
+        InvestigationRun(
+            id=run_id,
+            case_id=case.id,
+            shop_id=case.shop_id,
+            state="investigating",
+            steps=0,
+            tool_calls=0,
+            llm_latency_ms=0,
+            started_at=now,
+            finished_at=None,
+        )
+    )
+    session.flush()
+    order = get_order(session, profile_id, order_row.external_id)
+    return case.id, run_id, order, order_row.id, case.shop_id, case.message
 
 
 def save_investigation(

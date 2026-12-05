@@ -61,6 +61,24 @@ async function load(): Promise<void> {
   }
 }
 
+async function startInvestigation(): Promise<void> {
+  if (!dossier.value || action.value || dossier.value.state !== 'waiting') {
+    return
+  }
+  action.value = 'investigate'
+  let problem = ''
+  try {
+    await api(`/api/v1/cases/${props.caseId}/investigate`, { method: 'POST' })
+  } catch (error) {
+    problem = error instanceof ApiError ? messageOf(error.code) : messageOf('network')
+  }
+  await load()
+  if (problem) {
+    failed.value = problem
+  }
+  action.value = ''
+}
+
 async function decide(kind: 'approve' | 'reject' | 'clarification'): Promise<void> {
   const card = dossier.value?.proposal
   if (!card || action.value || card.state !== 'pending') {
@@ -141,6 +159,14 @@ onMounted(() => {
       <p>{{ dossier.public_answer || 'Рекомендации нет' }}</p>
       <p>Причина: {{ named(dossier.reason, 'не указана') }}</p>
       <p>Исход: {{ named(dossier.outcome, 'не указан') }}</p>
+      <Button
+        v-if="dossier.state === 'waiting' && dossier.reason === 'operator_review'"
+        type="button"
+        label="Начать расследование"
+        :disabled="action !== ''"
+        :loading="action === 'investigate'"
+        @click="startInvestigation"
+      />
       <h2>Сумма</h2>
       <p v-if="dossier.order">
         Заказ {{ dossier.order.order_id }}: {{ rubles(dossier.order.amount_minor) }}

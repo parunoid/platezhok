@@ -69,6 +69,61 @@ const supportUrl = computed(() => {
   return `${window.location.origin}${setup.value.support_path}`
 })
 
+const linkHtml = computed(() => {
+  if (!supportUrl.value) {
+    return ''
+  }
+  return `<a href="${supportUrl.value}" rel="noreferrer">Поддержка оплаты</a>`
+})
+
+const frameHtml = computed(() => {
+  if (!supportUrl.value) {
+    return ''
+  }
+  const origin = new URL(supportUrl.value).origin
+  const src = `${supportUrl.value}?parent=https%3A%2F%2Fsite.example`
+  return [
+    '<iframe id="platezhok-support" title="Поддержка"',
+    `  src="${src}"`,
+    '  referrerpolicy="no-referrer"',
+    '  style="width:100%;min-height:40rem;border:0"></iframe>',
+    '<script>',
+    'window.addEventListener("message", function (event) {',
+    '  var frame = document.getElementById("platezhok-support");',
+    '  if (!frame || event.source !== frame.contentWindow) return;',
+    `  if (event.origin !== ${JSON.stringify(origin)}) return;`,
+    '  var data = event.data;',
+    '  if (!data || data.type !== "platezhok-support-height") return;',
+    '  if (typeof data.height !== "number") return;',
+    '  if (data.height < 200 || data.height > 2000) return;',
+    '  frame.style.height = data.height + "px";',
+    '});',
+    `</${'script'}>`,
+  ].join('\n')
+})
+
+const serverExample = [
+  'KEY = os.environ["INTEGRATION_KEY"]  # только на сервере бизнеса',
+  'BASE = "http://127.0.0.1:8080"',
+  '',
+  'PUT {BASE}/api/v1/integration/orders/{order_id}',
+  'Authorization: Bearer {KEY}',
+  '',
+  'POST {BASE}/api/v1/integration/orders/{order_id}/support-cases',
+  'Authorization: Bearer {KEY}',
+  '{"message": "Покупатель просит проверить оплату"}',
+  '',
+  'POST {BASE}/api/v1/integration/orders/{order_id}/support-capability',
+  'Authorization: Bearer {KEY}',
+  'Ответ: path и fragment. Ссылка для покупателя: {BASE}{path}#{fragment}',
+  '',
+  'GET {BASE}/api/v1/integration/orders/{order_id}/support-result',
+  'Authorization: Bearer {KEY}',
+  '',
+  'Vue-сайт бизнеса только перенаправляет на эту ссылку.',
+  'Ключ не попадает в браузерный код Vue.',
+].join('\n')
+
 const columnOptions = computed(() =>
   header.value.map((label, value) => ({ label: label || `Колонка ${value + 1}`, value })),
 )
@@ -490,19 +545,40 @@ onMounted(() => {
       </li>
     </ul>
     <section class="panel stack form-col">
-    <h2>Ссылка поддержки</h2>
-    <p>Публичная страница не показывает заказы и платежи и пока не принимает обращения.</p>
+    <h2>Страница поддержки</h2>
+    <p>
+      Одна страница для адреса магазина. Она не зависит от Vue-сайта клиента.
+      Без проверки личности принимается только обращение и непрозрачный номер.
+    </p>
     <label for="support-link">Ссылка</label>
     <InputText id="support-link" :model-value="supportUrl" readonly />
     <div class="actions">
       <Button type="button" label="Скопировать ссылку" severity="secondary" :disabled="!supportUrl" @click="copy(supportUrl)" />
       <a v-if="setup?.support_path" :href="setup.support_path">Открыть страницу</a>
     </div>
-    <h2>Инструкция API</h2>
-    <p>Ключ профиля остаётся в окружении сервера. В пример он не подставлен.</p>
-    <label for="api-sample">Пример запроса</label>
+    <label for="link-html">HTML-ссылка</label>
+    <textarea id="link-html" class="sample" readonly rows="3" :value="linkHtml" />
+    <Button type="button" label="Скопировать HTML-ссылку" severity="secondary" :disabled="!linkHtml" @click="copy(linkHtml)" />
+    <label for="frame-html">HTML-блок для iframe</label>
+    <textarea id="frame-html" class="sample" readonly rows="12" :value="frameHtml" />
+    <p>
+      Замените <span class="id">https://site.example</span> на origin сайта.
+      Этот origin нужно указать в <span class="id">SUPPORT_FRAME_ORIGINS</span>.
+      Высота приходит через postMessage только с этого origin.
+    </p>
+    <Button type="button" label="Скопировать HTML-блок" severity="secondary" :disabled="!frameHtml" @click="copy(frameHtml)" />
+    <h2>Сервер бизнеса</h2>
+    <p>
+      FastAPI, Vue или другой backend вызывает контракт своим ключом.
+      В пример ключ не подставлен. Готового модуля для Битрикс нет:
+      в конструктор или включаемую область вставляется ссылка или HTML-блок выше.
+    </p>
+    <label for="server-sample">Контракт push, обращение и результат</label>
+    <textarea id="server-sample" class="sample" readonly rows="16" :value="serverExample" />
+    <Button type="button" label="Скопировать контракт" severity="secondary" @click="copy(serverExample)" />
+    <label for="api-sample">Тело заказа</label>
     <textarea id="api-sample" class="sample" readonly rows="12" :value="apiText" />
-    <Button type="button" label="Скопировать пример" severity="secondary" @click="copy(apiText)" />
+    <Button type="button" label="Скопировать тело заказа" severity="secondary" @click="copy(apiText)" />
     <p v-if="copied" role="status">{{ copied }}</p>
     </section>
     <p v-if="message" class="message" role="alert">{{ message }}</p>

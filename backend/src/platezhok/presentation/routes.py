@@ -45,7 +45,7 @@ from platezhok.infrastructure.orders import (
     list_orders,
     order_scope,
 )
-from platezhok.presentation.cases import CaseView, Investigator, read_case, run_case
+from platezhok.presentation.cases import CaseView, Investigator, read_case, run_case, run_existing
 from platezhok.presentation.desk import McpCheck, register_desk
 from platezhok.presentation.reconciliation import (
     ReaderFactory,
@@ -60,6 +60,7 @@ from platezhok.presentation.refunds import (
     proposal_card,
 )
 from platezhok.presentation.refunds import ReaderFactory as RefundReaderFactory
+from platezhok.presentation.support import register_support
 
 PaymentWriterFactory = Callable[[], AbstractAsyncContextManager[PaymentCreator]]
 
@@ -123,6 +124,10 @@ _STATUS = {
     "not_recovery": 409,
     "fulfillment": 409,
     "slug_taken": 409,
+    "invalid_capability": 401,
+    "not_waiting": 409,
+    "support_limited": 429,
+    "ticket_limited": 429,
 }
 
 
@@ -514,6 +519,34 @@ def register_orders(
         )
         return JSONResponse(status_code=201, content=view.model_dump(mode="json"))
 
+    @router.post("/cases/{case_id}/investigate", response_model=CaseView)
+    async def investigate_case(case_id: uuid.UUID, request: Request) -> CaseView:
+        if settings.app_mode == "demo":
+            raise OrderError("demo_mode")
+        now = datetime.now(UTC)
+        with unit(session_factory) as session:
+            user, record = operator_write(session, request, now)
+            profile = require_profile(session, record, None)
+            shop = session.get(Shop, user.shop_id)
+            if shop is None:
+                raise OrderError("not_found")
+            policy = RefundPolicy(
+                shop.currency,
+                shop.refund_max_minor,
+                shop.refund_requires_current_snapshot,
+            )
+            actor = user.username
+            profile_id = profile.id
+        return await run_existing(
+            session_factory,
+            case_id=case_id,
+            profile_id=profile_id,
+            actor=actor,
+            policy=policy,
+            investigator=investigators,
+            now=now,
+        )
+
     @router.get("/cases/{case_id}", response_model=CaseView)
     def get_case(case_id: uuid.UUID, request: Request) -> CaseView:
         now = datetime.now(UTC)
@@ -641,6 +674,7 @@ def register_orders(
         return ProposalCard.model_validate(payload)
 
     register_desk(router, session_factory, settings, mcp_checks)
+    register_support(app, router, session_factory, settings, investigators)
     app.include_router(router)
 
 

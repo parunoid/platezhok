@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import Button from 'primevue/button'
+import InputText from 'primevue/inputtext'
 import Select from 'primevue/select'
 import Textarea from 'primevue/textarea'
 import { onMounted, ref } from 'vue'
@@ -7,12 +8,14 @@ import { api, ApiError } from './api'
 import { rubles } from './format'
 import { glossOf, messageOf } from './labels'
 import { go } from './nav'
-import { parseCaseList, parseOrders } from './parse'
+import { parseCaseList, parseOrders, parseTickets } from './parse'
 import ProfilePicker from './ProfilePicker.vue'
 import { session } from './session'
-import type { CaseList, OrderRow } from './types'
+import type { CaseList, OrderRow, SupportTicket } from './types'
 
 const list = ref<CaseList | null>(null)
+const tickets = ref<SupportTicket[]>([])
+const buyerLink = ref('')
 const orders = ref<OrderRow[]>([])
 const orderId = ref('')
 const appeal = ref('')
@@ -20,10 +23,70 @@ const loading = ref(false)
 const opening = ref(false)
 const failed = ref('')
 
+async function loadTickets(): Promise<void> {
+  try {
+    const parsed = parseTickets(await api('/api/v1/support/tickets'))
+    tickets.value = parsed ?? []
+  } catch {
+    tickets.value = []
+  }
+}
+
+async function investigateTicket(ticketId: string): Promise<void> {
+  if (opening.value || !orderId.value) {
+    return
+  }
+  opening.value = true
+  failed.value = ''
+  try {
+    const body = await api(`/api/v1/support/tickets/${ticketId}/investigate`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ order_id: orderId.value }),
+    })
+    const id = recordId(body)
+    if (!id) {
+      throw new ApiError('unparsed')
+    }
+    await load()
+    go(`/cases/${id}`)
+  } catch (error) {
+    failed.value = error instanceof ApiError ? messageOf(error.code) : messageOf('network')
+  } finally {
+    opening.value = false
+  }
+}
+
+async function issueLink(): Promise<void> {
+  if (opening.value || !orderId.value) {
+    return
+  }
+  opening.value = true
+  failed.value = ''
+  buyerLink.value = ''
+  try {
+    const target = `/api/v1/orders/${encodeURIComponent(orderId.value)}/support-capability`
+    const body = await api(target, { method: 'POST' })
+    const row = typeof body === 'object' && body !== null ? body as Record<string, unknown> : null
+    const path = typeof row?.path === 'string' ? row.path : ''
+    const fragment = typeof row?.fragment === 'string' ? row.fragment : ''
+    if (!path.startsWith('/support/') || !fragment.startsWith('c=')) {
+      throw new ApiError('unparsed')
+    }
+    buyerLink.value = `${window.location.origin}${path}#${fragment}`
+  } catch (error) {
+    failed.value = error instanceof ApiError ? messageOf(error.code) : messageOf('network')
+  } finally {
+    opening.value = false
+  }
+}
+
 async function load(): Promise<void> {
   if (!session.activeProfileId) {
     list.value = { cases: [], truncated: false }
     orders.value = []
+    tickets.value = []
+    buyerLink.value = ''
     return
   }
   loading.value = true
@@ -40,6 +103,7 @@ async function load(): Promise<void> {
     }
     list.value = cases
     orders.value = parsedOrders
+    await loadTickets()
     if (!orders.value.some((item) => item.order_id === orderId.value)) {
       orderId.value = orders.value[0]?.order_id ?? ''
     }
@@ -141,5 +205,41 @@ onMounted(() => {
         :loading="opening"
       />
     </form>
+    <section class="panel stack form-col">
+      <h2>Проверенный покупатель</h2>
+      <p>
+        Ссылку выдаёт оператор после проверки личности. Сервер бизнеса может выдать её тем же
+        контрактом по своему ключу. Ключ в браузер не попадает. Фрагмент ссылки одноразовый.
+      </p>
+      <Button
+        type="button"
+        label="Выдать ссылку на выбранный заказ"
+        severity="secondary"
+        :disabled="opening || !orderId"
+        @click="issueLink"
+      />
+      <label v-if="buyerLink" for="buyer-link">Ссылка</label>
+      <InputText v-if="buyerLink" id="buyer-link" :model-value="buyerLink" readonly />
+    </section>
+    <section class="stack">
+      <h2>Обращения без проверки</h2>
+      <p>Номер заказа в тексте покупателя не доказывает, что заказ его. Заказ выбирает оператор.</p>
+      <p v-if="tickets.length === 0">Таких обращений нет.</p>
+      <ul v-else class="plain">
+        <li v-for="ticket in tickets" :key="ticket.id">
+          <p>
+            {{ ticket.claimed_order_ref || 'номер не указан' }} —
+            {{ ticket.state }} — {{ glossOf(ticket.state) }}
+          </p>
+          <p class="message-text">{{ ticket.message }}</p>
+          <Button
+            type="button"
+            label="Проверить и расследовать"
+            :disabled="opening || !orderId || ticket.state !== 'received'"
+            @click="investigateTicket(ticket.id)"
+          />
+        </li>
+      </ul>
+    </section>
   </section>
 </template>

@@ -18,6 +18,14 @@ export type CaseList = {
   truncated: boolean
 }
 
+export type SupportTicket = {
+  id: string
+  claimed_order_ref: string
+  state: string
+  message: string
+  created_at: string
+}
+
 export type EvidenceItem = {
   id: string
   source: string

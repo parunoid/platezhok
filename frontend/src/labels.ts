@@ -42,6 +42,10 @@ export const messages: Record<string, string> = {
   unknown_status: 'Статус платежа не распознан',
   fulfillment: 'Заказ уже оплачен',
   slug_taken: 'Такой адрес магазина уже занят',
+  invalid_capability: 'Ссылка поддержки недействительна или уже использована',
+  not_waiting: 'Расследование уже начато или обращение не ждёт оператора',
+  support_limited: 'Слишком много обращений, попробуйте позже',
+  ticket_limited: 'Очередь обращений переполнена',
   invalid_amount: 'Сумма должна быть целым числом копеек больше нуля',
   too_many_rows: 'В CSV больше 500 строк',
   unsafe_cell: 'В ячейке CSV есть формула',
@@ -89,6 +93,11 @@ const gloss: Record<string, string> = {
   escalate: 'эскалация',
   true: 'да',
   false: 'нет',
+  operator_review: 'ждёт проверки оператора',
+  received: 'принято',
+  reviewing: 'проверяется',
+  accepted: 'принято оператором',
+  none: 'обращения ещё нет',
 }
 
 export function glossOf(value: string | null): string {

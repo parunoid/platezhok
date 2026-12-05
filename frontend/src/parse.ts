@@ -6,6 +6,7 @@ import type {
   PreviewRow,
   ProposalCard,
   Setup,
+  SupportTicket,
 } from './types'
 
 function record(value: unknown): Record<string, unknown> | null {
@@ -168,6 +169,36 @@ export function parseDossier(value: unknown): Dossier | null {
     run,
     checks,
   }
+}
+
+export function parseTickets(value: unknown): SupportTicket[] | null {
+  const body = record(value)
+  if (!body || !Array.isArray(body.tickets)) {
+    return null
+  }
+  const tickets: SupportTicket[] = []
+  for (const item of body.tickets) {
+    const row = record(item)
+    if (!row) {
+      return null
+    }
+    const id = text(row.id)
+    const claimed = text(row.claimed_order_ref)
+    const state = text(row.state)
+    const message = text(row.message)
+    const created = text(row.created_at)
+    if (!id || claimed === null || !state || message === null || !created) {
+      return null
+    }
+    tickets.push({
+      id,
+      claimed_order_ref: claimed,
+      state,
+      message,
+      created_at: created,
+    })
+  }
+  return tickets
 }
 
 export function parseCaseList(value: unknown): CaseList | null {

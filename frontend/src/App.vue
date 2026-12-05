@@ -27,13 +27,10 @@ const healthText: Record<HealthName, string> = {
   unavailable: 'нет ответа',
 }
 
-const supportMatch = computed(() => /^\/support\/([a-z0-9][a-z0-9-]{0,62})$/.exec(path.value))
-const isSupport = computed(() => path.value.startsWith('/support/'))
 const caseMatch = computed(() =>
   /^\/cases\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(path.value),
 )
 const caseId = computed(() => caseMatch.value?.[1] ?? '')
-const supportSlug = computed(() => supportMatch.value?.[1] ?? '')
 const screen = computed(() => {
   if (path.value === '/setup') {
     return 'setup'
@@ -45,10 +42,6 @@ const screen = computed(() => {
 })
 
 watch(path, () => {
-  if (isSupport.value) {
-    document.title = 'Поддержка — ПлатёжОК'
-    return
-  }
   if (!session.signedIn) {
     document.title = 'Вход — ПлатёжОК'
     return
@@ -144,14 +137,7 @@ onMounted(() => {
 
 <template>
   <a class="skip" href="#content">К содержанию</a>
-  <main v-if="isSupport" id="content" class="page">
-    <h1>Поддержка</h1>
-    <p>Публичная форма ещё не принимает обращения.</p>
-    <p>Статусы заказов, платежи и суммы здесь не показываются.</p>
-    <p v-if="supportSlug">Магазин: {{ supportSlug }}</p>
-    <p v-else>Ссылка не распознана.</p>
-  </main>
-  <div v-else class="page">
+  <div class="page">
     <header class="top">
       <div class="brand-row">
         <p class="brand">ПлатёжОК</p>

@@ -4,6 +4,8 @@ from urllib.parse import quote, urlsplit
 from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from platezhok.domain.support import frame_origins
+
 
 class BaseEnvSettings(BaseSettings):
     model_config = SettingsConfigDict(
@@ -100,6 +102,7 @@ class AccessSettings(BaseEnvSettings):
     shop_slug: str = "platezhok"
     shop_currency: str = "RUB"
     integration_profiles: str = ""
+    support_frame_origins: str = ""
 
     @field_validator("app_mode")
     @classmethod
@@ -132,6 +135,12 @@ class AccessSettings(BaseEnvSettings):
         if text != "RUB":
             raise ValueError("unsupported currency")
         return text
+
+    @field_validator("support_frame_origins")
+    @classmethod
+    def frame_origins_ok(cls, value: str) -> str:
+        frame_origins(value)
+        return value.strip()
 
     @field_validator("operator_username")
     @classmethod

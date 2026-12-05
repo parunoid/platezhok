@@ -14,7 +14,7 @@ curl -fsS http://127.0.0.1:8080/health/live
 curl -fsS http://127.0.0.1:8080/health/ready
 ```
 
-Веб-оболочка открывается на http://127.0.0.1:8080. Кабинет оператора описан в [docs/operator.md](docs/operator.md), приём заказов — в [docs/integration.md](docs/integration.md). Пароль оператора и ключи профилей задаются только в `.env`.
+Веб-оболочка открывается на http://127.0.0.1:8080. Кабинет оператора описан в [docs/operator.md](docs/operator.md), приём заказов — в [docs/integration.md](docs/integration.md), страница поддержки — в [docs/support.md](docs/support.md). Пароль оператора и ключи профилей задаются только в `.env`.
 
 ## Диагностика
 
