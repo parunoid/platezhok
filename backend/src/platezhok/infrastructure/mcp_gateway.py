@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
@@ -533,6 +534,63 @@ def _live_caller() -> SdkToolCaller:
     except ValueError:
         raise OrderError("mcp_unavailable") from None
     return SdkToolCaller(endpoint, token, settings.mcp_timeout_seconds)
+
+
+_TOOL_NAME = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+def public_mcp_check(payload: Mapping[str, object]) -> dict[str, object]:
+    tools = _tool_names(payload.get("tools"))
+    missing = _tool_names(payload.get("missing"))
+    complete = payload.get("complete") is True
+    ok = payload.get("ok") is True and complete and not missing and bool(tools)
+    return {"ok": ok, "complete": complete, "tools": tools, "missing": missing}
+
+
+def _tool_names(value: object) -> list[str]:
+    if not isinstance(value, list):
+        return []
+    names: list[str] = []
+    for item in value:
+        if isinstance(item, str) and _TOOL_NAME.fullmatch(item) and item not in names:
+            names.append(item)
+    return names
+
+
+async def probe_tools() -> dict[str, object]:
+    from pydantic import ValidationError
+
+    from platezhok.config import DiagnosticsSettings
+    from platezhok.diagnostics.mcp_list import REQUIRED_MCP_TOOLS, list_remote_tools
+
+    try:
+        configured = DiagnosticsSettings()
+    except ValidationError:
+        raise OrderError("mcp_unavailable") from None
+    if configured.app_mode == "demo":
+        raise OrderError("demo_mode")
+    token = configured.mcp_token.get_secret_value().strip()
+    if not token:
+        raise OrderError("mcp_unavailable")
+    try:
+        endpoint = configured.mcp_endpoint()
+    except ValueError:
+        raise OrderError("mcp_unavailable") from None
+    try:
+        tools, complete, _warnings = await list_remote_tools(
+            endpoint,
+            token,
+            configured.mcp_timeout_seconds,
+        )
+    except Exception as exc:
+        if _is_timeout(exc):
+            raise OrderError("mcp_timeout") from None
+        raise OrderError("mcp_unavailable") from None
+    names = sorted({tool.name for tool in tools if _TOOL_NAME.fullmatch(tool.name)})
+    missing = sorted(REQUIRED_MCP_TOOLS - set(names))
+    return public_mcp_check(
+        {"ok": complete and not missing, "complete": complete, "tools": names, "missing": missing}
+    )
 
 
 @asynccontextmanager

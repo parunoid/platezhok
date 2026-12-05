@@ -132,7 +132,7 @@ def save_investigation(
     run.llm_latency_ms = result.llm_latency_ms
     run.finished_at = now
     cursor = 0
-    for trace in result.traces:
+    for index, trace in enumerate(result.traces):
         evidence_id = None
         if trace.evidence and cursor < len(evidence_ids):
             evidence_id = evidence_ids[cursor]
@@ -144,6 +144,7 @@ def save_investigation(
                 tool_name=trace.tool[:64],
                 latency_ms=max(0, trace.latency_ms),
                 ok=trace.ok,
+                position=index,
                 evidence_id=evidence_id,
             )
         )

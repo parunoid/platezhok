@@ -23,6 +23,7 @@ def test_live_and_ready_return_only_status() -> None:
     assert ready.status_code == 200
     assert ready.json() == {"status": "ready"}
     assert live.headers["x-frame-options"] == "DENY"
+    assert live.headers["content-security-policy"] == "frame-ancestors 'none'"
     assert live.headers["cache-control"] == "no-store"
     assert hidden.status_code == 404
 

@@ -46,6 +46,7 @@ from platezhok.infrastructure.orders import (
     order_scope,
 )
 from platezhok.presentation.cases import CaseView, Investigator, read_case, run_case
+from platezhok.presentation.desk import McpCheck, register_desk
 from platezhok.presentation.reconciliation import (
     ReaderFactory,
     ReconciliationView,
@@ -121,6 +122,7 @@ _STATUS = {
     "payment_failed": 409,
     "not_recovery": 409,
     "fulfillment": 409,
+    "slug_taken": 409,
 }
 
 
@@ -256,6 +258,7 @@ def register_orders(
     refund_readers: RefundReaderFactory | None = None,
     refund_writers: WriterFactory | None = None,
     payment_writers: PaymentWriterFactory | None = None,
+    mcp_checks: McpCheck | None = None,
 ) -> None:
     limiter = LoginLimiter()
     router = APIRouter(prefix="/api/v1")
@@ -637,6 +640,7 @@ def register_orders(
             )
         return ProposalCard.model_validate(payload)
 
+    register_desk(router, session_factory, settings, mcp_checks)
     app.include_router(router)
 
 

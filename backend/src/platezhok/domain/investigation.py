@@ -171,10 +171,7 @@ def _recovery_resolution(order_id: str, decision: RecoveryDecision) -> Resolutio
         return Resolution(
             "recover_payment",
             CaseState.RESOLVED.value,
-            (
-                f"По заказу {order_id} есть действующая ссылка на оплату. "
-                "Новый платёж не создаётся."
-            ),
+            (f"По заказу {order_id} есть действующая ссылка на оплату. Новый платёж не создаётся."),
             None,
             decision.amount_minor,
             decision.payment_id,

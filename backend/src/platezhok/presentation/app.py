@@ -20,6 +20,7 @@ from platezhok.infrastructure.execution import RefundGateway, reconcile_executin
 from platezhok.infrastructure.identity import bootstrap
 from platezhok.infrastructure.investigations import recover_interrupted
 from platezhok.presentation.cases import Investigator
+from platezhok.presentation.desk import McpCheck
 from platezhok.presentation.refunds import ReaderFactory as RefundReaderFactory
 from platezhok.presentation.refunds import WriterFactory
 from platezhok.presentation.routes import register_orders
@@ -47,6 +48,7 @@ def create_app(
     refund_readers: RefundReaderFactory | None = None,
     refund_writers: WriterFactory | None = None,
     payment_writers: PaymentWriterFactory | None = None,
+    mcp_checks: McpCheck | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -98,6 +100,7 @@ def create_app(
             refund_readers=refund_readers,
             refund_writers=refund_writers,
             payment_writers=payment_writers,
+            mcp_checks=mcp_checks,
         )
 
     @app.middleware("http")
@@ -106,6 +109,7 @@ def create_app(
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'none'"
         response.headers["Cache-Control"] = "no-store"
         return response
 

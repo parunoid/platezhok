@@ -84,6 +84,4 @@ def proposal_card(
     proposal_id: uuid.UUID,
     profile_id: uuid.UUID,
 ) -> ProposalCard:
-    return ProposalCard.model_validate(
-        RefundGateway(session_factory).card(proposal_id, profile_id)
-    )
+    return ProposalCard.model_validate(RefundGateway(session_factory).card(proposal_id, profile_id))

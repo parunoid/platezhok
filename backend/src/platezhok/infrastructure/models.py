@@ -215,6 +215,7 @@ class ToolInvocation(Base):
     tool_name: Mapped[str] = mapped_column(String(64))
     latency_ms: Mapped[int] = mapped_column(Integer)
     ok: Mapped[bool] = mapped_column(Boolean)
+    position: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
     evidence_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey("evidence.id", ondelete="SET NULL")
     )

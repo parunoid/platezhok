@@ -277,9 +277,7 @@ class CheckoutGateway:
             operation.payment_id = fact.payment_id
             operation.reason = None
             operation.confirmation_url = (
-                safe_payment_url(fact.confirmation_url)
-                if fact.status in ACTIVE_STATUSES
-                else None
+                safe_payment_url(fact.confirmation_url) if fact.status in ACTIVE_STATUSES else None
             )
             operation.updated_at = now
             add_audit(
@@ -342,9 +340,7 @@ class CheckoutGateway:
             operation.remote_status = fact.status
             operation.reason = None
             operation.confirmation_url = (
-                safe_payment_url(fact.confirmation_url)
-                if fact.status in ACTIVE_STATUSES
-                else None
+                safe_payment_url(fact.confirmation_url) if fact.status in ACTIVE_STATUSES else None
             )
             operation.updated_at = now
             add_audit(
@@ -388,9 +384,7 @@ class CheckoutGateway:
                 return
             operation.remote_status = fact.status
             operation.confirmation_url = (
-                safe_payment_url(fact.confirmation_url)
-                if fact.status in ACTIVE_STATUSES
-                else None
+                safe_payment_url(fact.confirmation_url) if fact.status in ACTIVE_STATUSES else None
             )
             operation.updated_at = now
 

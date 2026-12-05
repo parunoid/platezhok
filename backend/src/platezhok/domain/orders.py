@@ -158,6 +158,30 @@ def decide_upsert(
     return UpsertDecision("revision_gap")
 
 
+_SLUG = re.compile(r"[a-z0-9][a-z0-9-]{0,62}")
+
+
+def shop_name(value: str) -> str:
+    text = value.strip()
+    if not text or len(text) > 120 or any(ord(char) < 32 for char in text):
+        raise ValueError("invalid_request")
+    return text
+
+
+def shop_slug(value: str) -> str:
+    text = value.strip()
+    if _SLUG.fullmatch(text) is None:
+        raise ValueError("invalid_request")
+    return text
+
+
+def support_path(slug: str) -> str:
+    try:
+        return f"/support/{shop_slug(slug)}"
+    except ValueError:
+        return ""
+
+
 def parse_profile_config(raw: str) -> tuple[ProfileSpec, ...]:
     text = raw.strip()
     if not text:
