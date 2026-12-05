@@ -164,6 +164,8 @@ def test_commands_stop_without_secrets(
     assert json.loads(capsys.readouterr().out)["error"] == "llm_not_configured"
     assert run(["diagnose", "read"]) == 2
     assert json.loads(capsys.readouterr().out)["error"] == "mcp_token_missing"
+    assert run(["diagnose", "agent"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"] == "mcp_token_missing"
 
 
 def test_demo_mode_does_not_reveal_token(
@@ -178,6 +180,11 @@ def test_demo_mode_does_not_reveal_token(
     assert "super-secret-token" not in output
     assert json.loads(output)["error"] == "demo_mode"
     code = run(["diagnose", "read"])
+    output = capsys.readouterr().out
+    assert code == 2
+    assert "super-secret-token" not in output
+    assert json.loads(output)["error"] == "demo_mode"
+    code = run(["diagnose", "agent"])
     output = capsys.readouterr().out
     assert code == 2
     assert "super-secret-token" not in output

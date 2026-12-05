@@ -14,11 +14,17 @@ def record_reads(
     order_id: uuid.UUID,
     evidence: tuple[ToolEvidence, ...] | list[ToolEvidence],
     now: datetime,
-) -> None:
+    case_id: uuid.UUID | None = None,
+) -> tuple[uuid.UUID, ...]:
+    saved: list[uuid.UUID] = []
     for item in evidence:
+        if not item.ok:
+            continue
+        row_id = uuid.uuid4()
         session.add(
             Evidence(
-                case_id=None,
+                id=row_id,
+                case_id=case_id,
                 order_id=order_id,
                 shop_id=shop_id,
                 source="mcp",
@@ -29,6 +35,8 @@ def record_reads(
                 recorded_at=now,
             )
         )
+        saved.append(row_id)
+    return tuple(saved)
 
 
 def snapshot_document(item: ToolEvidence) -> dict[str, object]:

@@ -11,8 +11,12 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import NullPool
 
+from platezhok.application.agent import failed_investigation
 from platezhok.config import AccessSettings
+from platezhok.domain.orders import OrderContext, RefundPolicy
 from platezhok.infrastructure.db import SqlAlchemyProbe
+from platezhok.infrastructure.investigations import open_investigation
+from platezhok.infrastructure.models import CaseRow
 from platezhok.presentation.app import create_app
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,9 +56,9 @@ class IsolatedAccess(AccessSettings):
         return (init_settings,)
 
 
-def settings() -> IsolatedAccess:
+def settings(mode: str = "local") -> IsolatedAccess:
     return IsolatedAccess(
-        app_mode="local",
+        app_mode=mode,
         operator_username="owner",
         operator_password=SecretStr(PASSWORD),
         shop_name="Test",
@@ -80,7 +84,8 @@ def engine():
 @pytest.fixture
 def client(engine):
     tables = (
-        "audit_events, operations, proposals, evidence, cases, order_payments, orders, "
+        "audit_events, operations, tool_invocations, investigation_runs, proposals, evidence, "
+        "cases, order_payments, orders, "
         "import_batches, operator_sessions, profiles, users, shops"
     )
     with engine.begin() as connection:
@@ -110,6 +115,8 @@ def test_migration_creates_business_tables(engine) -> None:
         "proposals",
         "operations",
         "audit_events",
+        "investigation_runs",
+        "tool_invocations",
     } <= names
 
 
@@ -328,3 +335,135 @@ def test_repeat_import_duplicate_payment_and_invalid_csv(client: TestClient) -> 
     )
     assert repeated.status_code == 200
     assert [item["order_id"] for item in client.get("/api/v1/orders").json()].count("order-m") == 1
+
+
+def test_case_api_states_csrf_limit_and_demo(engine) -> None:
+    tables = (
+        "audit_events, operations, tool_invocations, investigation_runs, proposals, evidence, "
+        "cases, order_payments, orders, "
+        "import_batches, operator_sessions, profiles, users, shops"
+    )
+    with engine.begin() as connection:
+        connection.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+    factory = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    seen: list[str] = []
+
+    async def investigator(order: OrderContext, policy: RefundPolicy, message: str):
+        seen.append(message)
+        return failed_investigation(order.order_id, "incomplete")
+
+    app = create_app(
+        SqlAlchemyProbe(factory),
+        session_factory=factory,
+        access_settings=settings(),
+        investigators=investigator,
+    )
+    with TestClient(app) as client:
+        session = login(client)
+        alpha = next(item["id"] for item in session["profiles"] if item["code"] == "alpha")
+        beta = next(item["id"] for item in session["profiles"] if item["code"] == "beta")
+        choose(client, session["csrf_token"], alpha)
+        created = client.post(
+            "/api/v1/orders",
+            json={
+                "order_id": "order-1",
+                "customer_ref": "customer-1",
+                "amount_minor": 10000,
+                "currency": "RUB",
+                "status": "paid",
+                "fulfillment_status": "fulfilled",
+                "payment_ids": ["pay-1"],
+            },
+            headers={"X-CSRF-Token": session["csrf_token"]},
+        )
+        assert created.status_code == 201
+        denied = client.post(
+            "/api/v1/cases",
+            json={"order_id": "order-1", "message": "статус"},
+        )
+        assert denied.status_code == 403
+        opened = client.post(
+            "/api/v1/cases",
+            json={"order_id": "order-1", "message": "  какой статус оплаты?  "},
+            headers={"X-CSRF-Token": session["csrf_token"]},
+        )
+        assert opened.status_code == 201
+        body = opened.json()
+        assert body["state"] == "escalated"
+        assert body["outcome"] == "escalate"
+        assert body["public_answer"] == "Обращение по заказу order-1 передано оператору."
+        assert "customer-1" not in opened.text
+        assert "reasoning" not in body
+        assert seen == ["какой статус оплаты?"]
+        fetched = client.get(f"/api/v1/cases/{body['id']}")
+        assert fetched.status_code == 200
+        assert fetched.json()["state"] == "escalated"
+        invalid = client.post(
+            "/api/v1/cases",
+            json={"order_id": "order-1", "message": "\u0000"},
+            headers={"X-CSRF-Token": session["csrf_token"]},
+        )
+        assert invalid.status_code == 422
+        assert invalid.json()["error"] == "invalid_message"
+        choose(client, session["csrf_token"], beta)
+        hidden = client.get(f"/api/v1/cases/{body['id']}")
+        assert hidden.status_code == 403
+        choose(client, session["csrf_token"], alpha)
+        with factory() as db:
+            row = db.get(CaseRow, uuid.UUID(body["id"]))
+            assert row is not None and row.order_id is not None
+            now = datetime.now(UTC)
+            for _ in range(2):
+                open_investigation(
+                    db,
+                    shop_id=row.shop_id,
+                    profile_id=row.profile_id,
+                    order_row_id=row.order_id,
+                    message="занято",
+                    now=now,
+                )
+            db.commit()
+        limited = client.post(
+            "/api/v1/cases",
+            json={"order_id": "order-1", "message": "третье"},
+            headers={"X-CSRF-Token": session["csrf_token"]},
+        )
+        assert limited.status_code == 429
+        assert limited.json()["error"] == "investigation_limited"
+        assert db_count(factory) == 2
+
+    called = False
+
+    async def blocked(order: OrderContext, policy: RefundPolicy, message: str):
+        nonlocal called
+        called = True
+        return failed_investigation(order.order_id, "provider_error")
+
+    demo = create_app(
+        SqlAlchemyProbe(factory),
+        session_factory=factory,
+        access_settings=settings("demo"),
+        investigators=blocked,
+    )
+    with TestClient(demo) as client:
+        session = login(client)
+        alpha = next(item["id"] for item in session["profiles"] if item["code"] == "alpha")
+        choose(client, session["csrf_token"], alpha)
+        response = client.post(
+            "/api/v1/cases",
+            json={"order_id": "order-1", "message": "статус"},
+            headers={"X-CSRF-Token": session["csrf_token"]},
+        )
+    assert response.status_code == 409
+    assert response.json()["error"] == "demo_mode"
+    assert called is False
+
+
+def db_count(factory) -> int:
+    from sqlalchemy import func, select
+
+    with factory() as session:
+        count = session.scalar(
+            select(func.count()).select_from(CaseRow).where(CaseRow.state == "investigating")
+        )
+    return int(count or 0)

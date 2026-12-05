@@ -12,7 +12,8 @@ from platezhok.config import AccessSettings
 from platezhok.domain.csv_import import CSV_MAX_BYTES, CsvDocument, csv_template
 from platezhok.domain.enums import OrderSource
 from platezhok.domain.errors import CsvRejected, OrderError
-from platezhok.domain.orders import OrderContext, OrderDraft
+from platezhok.domain.investigation import clean_message
+from platezhok.domain.orders import OrderContext, OrderDraft, RefundPolicy
 from platezhok.infrastructure.db import unit
 from platezhok.infrastructure.identity import (
     add_audit,
@@ -26,6 +27,7 @@ from platezhok.infrastructure.identity import (
     select_profile,
 )
 from platezhok.infrastructure.mcp_gateway import default_reader
+from platezhok.infrastructure.models import Shop
 from platezhok.infrastructure.orders import (
     apply_upsert,
     commit_csv,
@@ -34,6 +36,7 @@ from platezhok.infrastructure.orders import (
     list_orders,
     order_scope,
 )
+from platezhok.presentation.cases import CaseView, Investigator, read_case, run_case
 from platezhok.presentation.reconciliation import (
     ReaderFactory,
     ReconciliationView,
@@ -72,6 +75,8 @@ _STATUS = {
     "invalid_request": 422,
     "invalid_configuration": 500,
     "demo_mode": 409,
+    "invalid_message": 422,
+    "investigation_limited": 429,
     "mcp_unavailable": 503,
     "mcp_timeout": 504,
     "mutations_closed": 409,
@@ -195,11 +200,18 @@ class ImportView(BaseModel):
     stale: int
 
 
+class CaseBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    order_id: str
+    message: str
+
+
 def register_orders(
     app: FastAPI,
     session_factory: sessionmaker[Session],
     settings: AccessSettings,
     readers: ReaderFactory | None = None,
+    investigators: Investigator | None = None,
 ) -> None:
     limiter = LoginLimiter()
     router = APIRouter(prefix="/api/v1")
@@ -417,6 +429,51 @@ def register_orders(
             profile_id,
             now,
         )
+
+    @router.post("/cases", response_model=CaseView)
+    async def open_case(body: CaseBody, request: Request) -> JSONResponse:
+        if settings.app_mode == "demo":
+            raise OrderError("demo_mode")
+        now = datetime.now(UTC)
+        with unit(session_factory) as session:
+            user, record = operator_write(session, request, now)
+            profile = require_profile(session, record, None)
+            try:
+                message = clean_message(body.message)
+            except ValueError:
+                raise OrderError("invalid_message") from None
+            order, row_id, shop_id = order_scope(session, profile.id, body.order_id.strip())
+            shop = session.get(Shop, shop_id)
+            if shop is None:
+                raise OrderError("not_found")
+            policy = RefundPolicy(
+                shop.currency,
+                shop.refund_max_minor,
+                shop.refund_requires_current_snapshot,
+            )
+            actor = user.username
+            profile_id = profile.id
+        view = await run_case(
+            session_factory,
+            shop_id=shop_id,
+            profile_id=profile_id,
+            actor=actor,
+            order=order,
+            order_row_id=row_id,
+            policy=policy,
+            message=message,
+            investigator=investigators,
+            now=now,
+        )
+        return JSONResponse(status_code=201, content=view.model_dump(mode="json"))
+
+    @router.get("/cases/{case_id}", response_model=CaseView)
+    def get_case(case_id: uuid.UUID, request: Request) -> CaseView:
+        now = datetime.now(UTC)
+        with unit(session_factory) as session:
+            _user, record = current_operator(session, request.cookies.get(COOKIE, ""), now)
+            profile = require_profile(session, record, None)
+            return read_case(session, case_id, profile.id)
 
     app.include_router(router)
 
