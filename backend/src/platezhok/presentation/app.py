@@ -5,8 +5,14 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session, sessionmaker
 
 from platezhok.application.ports import DatabaseProbe
+from platezhok.config import AccessSettings
+from platezhok.infrastructure.db import unit
+from platezhok.infrastructure.identity import bootstrap
+from platezhok.presentation.routes import register_orders
 
 
 class LiveBody(BaseModel):
@@ -19,9 +25,21 @@ class ReadyBody(BaseModel):
     status: Literal["ready", "not_ready"]
 
 
-def create_app(probe: DatabaseProbe, engine: Engine | None = None) -> FastAPI:
+def create_app(
+    probe: DatabaseProbe,
+    engine: Engine | None = None,
+    *,
+    session_factory: sessionmaker[Session] | None = None,
+    access_settings: AccessSettings | None = None,
+) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
+        if session_factory is not None and access_settings is not None:
+            try:
+                with unit(session_factory) as session:
+                    bootstrap(session, access_settings)
+            except SQLAlchemyError:
+                pass
         yield
         if engine is not None:
             engine.dispose()
@@ -34,6 +52,8 @@ def create_app(probe: DatabaseProbe, engine: Engine | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.database_probe = probe
+    if session_factory is not None and access_settings is not None:
+        register_orders(app, session_factory, access_settings)
 
     @app.middleware("http")
     async def security_headers(request: Request, call_next):

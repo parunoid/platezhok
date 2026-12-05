@@ -2,6 +2,7 @@
 import Button from 'primevue/button'
 import Card from 'primevue/card'
 import { onMounted, ref } from 'vue'
+import OrderDesk from './OrderDesk.vue'
 
 type HealthName = 'live' | 'ready' | 'not_ready' | 'unavailable'
 
@@ -52,5 +53,6 @@ onMounted(() => {
         <Button type="button" label="Обновить" @click="refresh" />
       </template>
     </Card>
+    <OrderDesk />
   </main>
 </template>

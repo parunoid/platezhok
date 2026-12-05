@@ -1,3 +1,4 @@
+import re
 from urllib.parse import quote, urlsplit
 
 from pydantic import Field, SecretStr, field_validator
@@ -89,3 +90,55 @@ def require_exact_https(value: str, *, host: str, path: str) -> str:
     if parsed.path.rstrip("/") != path:
         raise ValueError("URL is not allowed")
     return f"https://{host}{path}"
+
+
+class AccessSettings(BaseEnvSettings):
+    app_mode: str = "local"
+    operator_username: str = ""
+    operator_password: SecretStr = SecretStr("")
+    shop_name: str = "ПлатёжОК"
+    shop_slug: str = "platezhok"
+    shop_currency: str = "RUB"
+    integration_profiles: str = ""
+
+    @field_validator("app_mode")
+    @classmethod
+    def known_mode(cls, value: str) -> str:
+        mode = value.strip().lower()
+        if mode not in {"local", "demo", "live"}:
+            raise ValueError("unsupported mode")
+        return mode
+
+    @field_validator("shop_name")
+    @classmethod
+    def shop_name_ok(cls, value: str) -> str:
+        text = value.strip()
+        if not text or len(text) > 120 or any(ord(char) < 32 for char in text):
+            raise ValueError("invalid shop name")
+        return text
+
+    @field_validator("shop_slug")
+    @classmethod
+    def shop_slug_ok(cls, value: str) -> str:
+        text = value.strip()
+        if re.fullmatch(r"[a-z0-9][a-z0-9-]{0,62}", text) is None:
+            raise ValueError("invalid shop slug")
+        return text
+
+    @field_validator("shop_currency")
+    @classmethod
+    def rub_only(cls, value: str) -> str:
+        text = value.strip().upper()
+        if text != "RUB":
+            raise ValueError("unsupported currency")
+        return text
+
+    @field_validator("operator_username")
+    @classmethod
+    def username_ok(cls, value: str) -> str:
+        text = value.strip()
+        if not text:
+            return ""
+        if re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{2,31}", text) is None:
+            raise ValueError("invalid username")
+        return text
