@@ -10,10 +10,10 @@ REQUIRED_MCP_TOOLS = frozenset(
         "create_refund",
         "get_invoice",
         "get_payment",
-        "get_payments_list",
+        "get_payments",
         "get_receipts",
         "get_refund",
-        "get_refunds_list",
+        "get_refunds",
     }
 )
 _SCHEMA_DROP = {"$schema", "default", "example", "examples"}

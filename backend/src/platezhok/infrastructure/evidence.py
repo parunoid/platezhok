@@ -1,0 +1,42 @@
+import uuid
+from datetime import datetime
+
+from sqlalchemy.orm import Session
+
+from platezhok.application.reads import ToolEvidence
+from platezhok.infrastructure.models import Evidence
+
+
+def record_reads(
+    session: Session,
+    *,
+    shop_id: uuid.UUID,
+    order_id: uuid.UUID,
+    evidence: tuple[ToolEvidence, ...] | list[ToolEvidence],
+    now: datetime,
+) -> None:
+    for item in evidence:
+        session.add(
+            Evidence(
+                case_id=None,
+                order_id=order_id,
+                shop_id=shop_id,
+                source="mcp",
+                safe_ref=(item.subject or item.tool)[:128],
+                tool_name=item.tool[:64],
+                latency_ms=max(0, min(item.latency_ms, 2_000_000_000)),
+                snapshot=snapshot_document(item),
+                recorded_at=now,
+            )
+        )
+
+
+def snapshot_document(item: ToolEvidence) -> dict[str, object]:
+    document: dict[str, object] = {"ok": item.ok}
+    if item.status is not None:
+        document["status"] = item.status
+    if item.amount_minor is not None:
+        document["amount_minor"] = item.amount_minor
+    if item.currency is not None:
+        document["currency"] = item.currency
+    return document

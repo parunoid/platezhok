@@ -4,7 +4,7 @@ import pytest
 
 from platezhok.domain.csv_import import parse_csv
 from platezhok.domain.enums import CaseState, OperationState, ProposalState
-from platezhok.domain.money import minor_from_decimal, require_minor
+from platezhok.domain.money import minor_from_decimal, minor_from_remote, require_minor
 from platezhok.domain.orders import (
     OrderContext,
     OrderDraft,
@@ -72,6 +72,15 @@ def test_minor_units_reject_extra_precision() -> None:
         require_minor(True)
     with pytest.raises(ValueError, match="invalid_amount"):
         require_minor(0)
+
+
+def test_remote_amount_converts_with_decimal() -> None:
+    assert minor_from_remote("10.5") == 1050
+    assert minor_from_remote("10.50") == 1050
+    assert minor_from_remote("0.01") == 1
+    for value in ("0", "0.00", "10.501", "1e2", "-1.00", "10.000"):
+        with pytest.raises(ValueError, match="invalid_amount"):
+            minor_from_remote(value)
 
 
 def test_refund_policy_uses_current_snapshot_and_limit() -> None:

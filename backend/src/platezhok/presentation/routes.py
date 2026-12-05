@@ -25,12 +25,19 @@ from platezhok.infrastructure.identity import (
     require_profile,
     select_profile,
 )
+from platezhok.infrastructure.mcp_gateway import default_reader
 from platezhok.infrastructure.orders import (
     apply_upsert,
     commit_csv,
     explain_csv,
     get_order,
     list_orders,
+    order_scope,
+)
+from platezhok.presentation.reconciliation import (
+    ReaderFactory,
+    ReconciliationView,
+    run_reconciliation,
 )
 
 COOKIE = "platezhok_session"
@@ -64,6 +71,10 @@ _STATUS = {
     "login_limited": 429,
     "invalid_request": 422,
     "invalid_configuration": 500,
+    "demo_mode": 409,
+    "mcp_unavailable": 503,
+    "mcp_timeout": 504,
+    "mutations_closed": 409,
 }
 
 
@@ -188,6 +199,7 @@ def register_orders(
     app: FastAPI,
     session_factory: sessionmaker[Session],
     settings: AccessSettings,
+    readers: ReaderFactory | None = None,
 ) -> None:
     limiter = LoginLimiter()
     router = APIRouter(prefix="/api/v1")
@@ -385,6 +397,26 @@ def register_orders(
         with unit(session_factory) as session:
             profile = profile_for_key(session, key)
             return contract(get_order(session, profile.id, external_id))
+
+    @router.post("/orders/{order_id}/reconciliation", response_model=ReconciliationView)
+    async def reconcile_order(order_id: str, request: Request) -> ReconciliationView:
+        now = datetime.now(UTC)
+        with unit(session_factory) as session:
+            user, record = operator_write(session, request, now)
+            profile = require_profile(session, record, None)
+            order, row_id, shop_id = order_scope(session, profile.id, order_id)
+            actor = user.username
+            profile_id = profile.id
+        return await run_reconciliation(
+            session_factory,
+            readers or default_reader,
+            order,
+            row_id,
+            shop_id,
+            actor,
+            profile_id,
+            now,
+        )
 
     app.include_router(router)
 

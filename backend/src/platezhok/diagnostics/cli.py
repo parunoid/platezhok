@@ -8,7 +8,10 @@ from pydantic import ValidationError
 from platezhok.config import DiagnosticsSettings
 from platezhok.diagnostics.llm_smoke import openai_create, run_probe_dialogue
 from platezhok.diagnostics.mcp_list import assemble_mcp_payload, list_remote_tools
+from platezhok.diagnostics.mcp_read import probe_read
 from platezhok.diagnostics.safety import dump_public, exception_text
+from platezhok.domain.errors import OrderError
+from platezhok.infrastructure.mcp_gateway import SdkToolCaller
 
 
 def run(argv: list[str] | None = None) -> int:
@@ -18,6 +21,7 @@ def run(argv: list[str] | None = None) -> int:
     targets = diagnose.add_subparsers(dest="target", required=True)
     targets.add_parser("mcp")
     targets.add_parser("llm")
+    targets.add_parser("read")
     args = parser.parse_args(argv)
     try:
         settings = DiagnosticsSettings()
@@ -30,6 +34,8 @@ def run(argv: list[str] | None = None) -> int:
     ]
     if args.target == "mcp":
         report = asyncio.run(_mcp(settings))
+    elif args.target == "read":
+        report = asyncio.run(_read(settings))
     else:
         report = asyncio.run(_llm(settings))
     _emit(report[1], secrets)
@@ -77,6 +83,26 @@ async def _mcp(settings: DiagnosticsSettings) -> tuple[int, dict[str, Any]]:
         }
     payload = assemble_mcp_payload(tools, complete=complete, warnings=warnings)
     return (0 if payload["ok"] else 1), payload
+
+
+async def _read(settings: DiagnosticsSettings) -> tuple[int, dict[str, Any]]:
+    if settings.app_mode == "demo":
+        return 2, {"ok": False, "error": "demo_mode"}
+    token = settings.mcp_token.get_secret_value().strip()
+    if not token:
+        return 2, {"ok": False, "error": "mcp_token_missing"}
+    try:
+        endpoint = settings.mcp_endpoint()
+    except ValueError:
+        return 2, {"ok": False, "error": "mcp_url_rejected"}
+    caller = SdkToolCaller(endpoint, token, settings.mcp_timeout_seconds)
+    try:
+        payload = await probe_read(caller)
+    except OrderError as exc:
+        return 1, {"ok": False, "error": exc.code}
+    except Exception:
+        return 1, {"ok": False, "error": "mcp_unavailable"}
+    return (0 if payload.get("ok") else 1), payload
 
 
 async def _llm(settings: DiagnosticsSettings) -> tuple[int, dict[str, Any]]:

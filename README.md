@@ -18,18 +18,21 @@ curl -fsS http://127.0.0.1:8080/health/ready
 
 ## Диагностика
 
-Обе команды только читают.
-
 ```bash
 uv run --project backend platezhok diagnose mcp
 uv run --project backend platezhok diagnose llm
+uv run --project backend platezhok diagnose read
 ```
 
 `diagnose mcp` подключается к `https://mcp.yookassa.ru/hackathon` по Streamable HTTP с заголовком `Authorization: Bearer` и печатает имена и безопасные схемы `tools/list`. Если список оборвался или обязательного инструмента нет, команда завершается с ошибкой и не дописывает схему.
 
 `diagnose llm` отправляет в Yandex AI Studio один безопасный вызов локальной функции `probe_marker` и просит модель повторить её маркер. Базовый URL в примере — `https://ai.api.cloud.yandex.net/v1` из официальных примеров AI Studio. `LLM_MODEL` — URI модели из каталога, `LLM_PROJECT` — идентификатор каталога, если клиент его требует. Без ключа, модели или успешного ответа команда останавливается и не подставляет результат.
 
-`APP_MODE=demo` отключает обе команды.
+`diagnose read` читает одну страницу `get_payments` с `limit` 1 и, если на ней есть платёж, вызывает `get_payment` и одну страницу `get_refunds`. Если возврат есть, дополнительно читает `get_refund`. Команда не считает возвратный остаток и не вызывает создание платежа, счёта или возврата.
+
+`APP_MODE=demo` отключает эти команды.
+
+Параметры MCP и сверка заказа описаны в [docs/mcp.md](docs/mcp.md). Операторская сверка: `POST /api/v1/orders/{order_id}/reconciliation` с сессией и `X-CSRF-Token`.
 
 ## Проверки
 

@@ -91,6 +91,23 @@ def list_orders(session: Session, profile_id: uuid.UUID) -> list[OrderContext]:
     return [context_of(session, row) for row in rows]
 
 
+def order_scope(
+    session: Session,
+    profile_id: uuid.UUID,
+    external_id: str,
+) -> tuple[OrderContext, uuid.UUID, uuid.UUID]:
+    order = get_order(session, profile_id, external_id)
+    row = session.scalar(
+        select(OrderRow).where(
+            OrderRow.profile_id == profile_id,
+            OrderRow.external_id == external_id,
+        )
+    )
+    if row is None:
+        raise OrderError("not_found")
+    return order, row.id, row.shop_id
+
+
 def get_order(session: Session, profile_id: uuid.UUID, external_id: str) -> OrderContext:
     profile = session.get(Profile, profile_id)
     if profile is None:

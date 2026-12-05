@@ -8,6 +8,13 @@ from platezhok.diagnostics.mcp_list import REQUIRED_MCP_TOOLS, ListedTool, assem
 from platezhok.diagnostics.safety import dump_public
 
 
+def test_required_tools_use_live_list_names() -> None:
+    assert "get_payments" in REQUIRED_MCP_TOOLS
+    assert "get_refunds" in REQUIRED_MCP_TOOLS
+    assert "get_payments_list" not in REQUIRED_MCP_TOOLS
+    assert "get_refunds_list" not in REQUIRED_MCP_TOOLS
+
+
 def test_schema_report_uses_only_received_tools() -> None:
     tools = [
         ListedTool(
@@ -155,6 +162,8 @@ def test_commands_stop_without_secrets(
     assert json.loads(capsys.readouterr().out)["error"] == "mcp_token_missing"
     assert run(["diagnose", "llm"]) == 2
     assert json.loads(capsys.readouterr().out)["error"] == "llm_not_configured"
+    assert run(["diagnose", "read"]) == 2
+    assert json.loads(capsys.readouterr().out)["error"] == "mcp_token_missing"
 
 
 def test_demo_mode_does_not_reveal_token(
@@ -164,6 +173,11 @@ def test_demo_mode_does_not_reveal_token(
     monkeypatch.setenv("MCP_TOKEN", "super-secret-token")
     monkeypatch.setenv("LLM_API_KEY", "super-secret-token")
     code = run(["diagnose", "llm"])
+    output = capsys.readouterr().out
+    assert code == 2
+    assert "super-secret-token" not in output
+    assert json.loads(output)["error"] == "demo_mode"
+    code = run(["diagnose", "read"])
     output = capsys.readouterr().out
     assert code == 2
     assert "super-secret-token" not in output
