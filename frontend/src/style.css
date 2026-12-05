@@ -1,0 +1,16 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  background: #f4f6f8;
+  color: #1f2933;
+}
+
+.page {
+  max-width: 40rem;
+  margin: 2rem auto;
+  padding: 1rem;
+}
+
+p {
+  line-height: 1.5;
+}
