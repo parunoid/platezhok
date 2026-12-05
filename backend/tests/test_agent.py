@@ -420,12 +420,38 @@ async def test_recover_ask_and_provider_errors() -> None:
     )
     assert recovered.resolution.outcome == "recover_payment"
     assert "не создана" in recovered.resolution.public_answer
+    assert recovered.resolution.payment_id is None
     assert asked.resolution.outcome == "ask"
     assert asked.resolution.case_state == "waiting"
     assert "hidden-question" not in asked.resolution.public_answer
     assert "уточнение" in asked.resolution.public_answer
     assert provider_failed.resolution.reason == "provider_error"
     assert timed.resolution.reason == "llm_timeout"
+
+
+async def test_pending_link_is_reused_and_not_copied_from_the_model() -> None:
+    url = (
+        "https://yoomoney.ru/api-pages/v2/payment-confirm/epl"
+        "?orderId=2419a771-000f-5000-9000-1edaf29243f2"
+    )
+    pending = PaymentRead(
+        PaymentFact("pay-1", "pending", 10000, "RUB", url),
+        None,
+        (ToolEvidence("get_payment", 12, "pay-1", True, "pending", 10000, "RUB"),),
+    )
+    result = await investigate(
+        Script([(ModelCall("end", "propose_resolution", '{"kind": "recover_payment"}'),)]),
+        Reader({"pay-1": pending}),
+        order=_order(),
+        policy=_policy(),
+        message="ссылка не открылась",
+        max_output_tokens=200,
+    )
+    assert result.resolution.outcome == "recover_payment"
+    assert result.resolution.payment_id == "pay-1"
+    assert "не создаётся" in result.resolution.public_answer
+    assert url not in result.resolution.public_answer
+    assert "https://" not in result.resolution.public_answer
 
 
 async def test_step_call_and_time_limits_escalate() -> None:

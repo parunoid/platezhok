@@ -2,6 +2,7 @@ import json
 
 from platezhok.application.reads import ToolReply
 from platezhok.domain.money import minor_from_remote
+from platezhok.domain.recovery import safe_payment_url
 from platezhok.domain.refunds import is_marker
 from platezhok.domain.settlement import PaymentFact, RefundFact
 
@@ -52,7 +53,16 @@ def payment_fact(
     if expected_id is not None and payment_id != expected_id:
         return None, "wrong_order"
     amount_minor, currency = money
-    return PaymentFact(payment_id, status, amount_minor, currency), None
+    return (
+        PaymentFact(
+            payment_id,
+            status,
+            amount_minor,
+            currency,
+            safe_payment_url(body.get("confirmation_url")),
+        ),
+        None,
+    )
 
 
 def refund_fact(

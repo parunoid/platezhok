@@ -184,6 +184,7 @@ class Proposal(Base):
     order_source: Mapped[str | None] = mapped_column(String(16))
     snapshot_state: Mapped[str | None] = mapped_column(String(16))
     decided_by: Mapped[str | None] = mapped_column(String(64))
+    kind: Mapped[str | None] = mapped_column(String(16))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     fingerprint: Mapped[str | None] = mapped_column(String(64))
@@ -234,6 +235,18 @@ class Operation(Base):
                 "payment_id IS NOT NULL AND state IN ('reserved', 'executing', 'unknown')"
             ),
         ),
+        Index(
+            "uq_operations_active_shop_order",
+            "shop_id",
+            "order_id",
+            unique=True,
+            postgresql_where=text(
+                "order_id IS NOT NULL AND state IN ('reserved', 'executing', 'unknown')"
+            ),
+            sqlite_where=text(
+                "order_id IS NOT NULL AND state IN ('reserved', 'executing', 'unknown')"
+            ),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -251,6 +264,8 @@ class Operation(Base):
     marker: Mapped[str | None] = mapped_column(String(250))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
     reason: Mapped[str | None] = mapped_column(String(64))
+    kind: Mapped[str | None] = mapped_column(String(16))
+    confirmation_url: Mapped[str | None] = mapped_column(String(2000))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 

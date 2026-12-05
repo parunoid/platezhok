@@ -165,6 +165,7 @@ def save_investigation(
                 order_source=order.source if order is not None else None,
                 snapshot_state=order.snapshot_state if order is not None else None,
                 decided_by=None,
+                kind="recovery" if result.resolution.outcome == "recover_payment" else "refund",
                 created_at=now,
                 expires_at=now + timedelta(hours=24),
                 fingerprint=fingerprint(

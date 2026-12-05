@@ -251,6 +251,12 @@ async def investigate(
             amount_minor=requested.amount_minor,
             order_id=order.order_id,
             checks_done=checks_done,
+            attempts=tuple(desk.payments[item] for item in sorted(desk.payments)),
+            attempts_complete=checks_done and settlement is not None and settlement.reason is None,
+            order_amount_minor=order.amount_minor,
+            order_status=order.status,
+            fulfillment_status=order.fulfillment_status,
+            source=order.source,
         )
         resolution = _with_payment(resolution, desk, requested.payment_id)
     verified = tuple(item for item in desk.evidence if item.ok)

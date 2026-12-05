@@ -4,6 +4,13 @@ from collections.abc import AsyncIterator, Iterator, Mapping
 from contextlib import asynccontextmanager, contextmanager
 from typing import Any
 
+from platezhok.application.payments import (
+    MarkerScan,
+    PaymentCommand,
+    PaymentCreated,
+    PaymentRejected,
+    PaymentUnclear,
+)
 from platezhok.application.ports import ToolCaller
 from platezhok.application.reads import (
     PaymentList,
@@ -21,6 +28,7 @@ from platezhok.application.refunds import (
     RefundUnclear,
 )
 from platezhok.domain.errors import OrderError
+from platezhok.domain.recovery import is_payment_marker, safe_payment_url
 from platezhok.domain.settlement import PaymentFact, RefundFact
 from platezhok.infrastructure.mcp_parse import (
     object_payload,
@@ -29,6 +37,7 @@ from platezhok.infrastructure.mcp_parse import (
     refund_fact,
 )
 from platezhok.mcp_contract import (
+    CREATE_PAYMENT,
     CREATE_REFUND,
     GET_PAYMENT,
     GET_REFUND,
@@ -139,6 +148,39 @@ class McpPaymentReader:
             cursor = nxt
         return _payments(found, False, "incomplete", evidence)
 
+    async def find_by_marker(self, marker: str) -> MarkerScan:
+        if not is_payment_marker(marker):
+            return MarkerScan((), False, "invalid_description")
+        found: dict[str, PaymentFact] = {}
+        cursor: str | None = None
+        seen: set[str] = set()
+        for _ in range(self._page_limit):
+            arguments: dict[str, Any] = {"limit": PAGE_LIMIT}
+            if cursor is not None:
+                arguments["cursor"] = cursor
+            reply, _failed = await attempt_read(self._caller, LIST_PAYMENTS, arguments, "marker")
+            items, nxt, reason = page_payload(reply)
+            if reason is not None or items is None:
+                return MarkerScan((), False, reason or "missing_field")
+            for item in items:
+                if not isinstance(item, dict):
+                    return MarkerScan((), False, "missing_field")
+                if item.get("description") != marker:
+                    continue
+                fact, problem = payment_fact(item, None)
+                if problem is not None or fact is None:
+                    return MarkerScan((), False, problem or "missing_field")
+                if fact.payment_id in found:
+                    return MarkerScan((), False, "ambiguous")
+                found[fact.payment_id] = fact
+            if nxt is None:
+                return MarkerScan(tuple(found.values()), True, None)
+            if nxt in seen:
+                return MarkerScan((), False, "incomplete")
+            seen.add(nxt)
+            cursor = nxt
+        return MarkerScan((), False, "incomplete")
+
 
 class McpRefundWriter:
     def __init__(self, caller: ToolCaller) -> None:
@@ -180,6 +222,52 @@ class McpRefundWriter:
             fact.amount_minor,
             fact.currency,
             latency,
+        )
+
+
+class McpPaymentWriter:
+    def __init__(self, caller: ToolCaller) -> None:
+        self._caller = caller
+
+    async def create_payment(self, command: PaymentCommand) -> PaymentCreated:
+        try:
+            arguments = command.arguments()
+        except ValueError as exc:
+            raise PaymentRejected(str(exc), 0) from None
+        try:
+            reply = await self._caller.call(CREATE_PAYMENT, arguments)
+        except TimeoutError as exc:
+            raise PaymentUnclear("mcp_timeout", 0) from exc
+        except ConnectionError as exc:
+            raise PaymentUnclear("mcp_unavailable", 0) from exc
+        except OrderError as exc:
+            raise PaymentUnclear("mcp_unavailable", 0) from exc
+        latency = _latency(reply)
+        if reply.is_error:
+            raise PaymentRejected("tool_error", latency)
+        body = object_payload(reply)
+        if not isinstance(body, dict):
+            raise PaymentUnclear("unclear", latency)
+        fact, reason = payment_fact(body, None)
+        if reason is not None or fact is None:
+            raise PaymentUnclear("unclear", latency)
+        if fact.amount_minor != command.amount_minor or fact.currency != "RUB":
+            raise PaymentUnclear("unclear", latency)
+        if fact.status not in {"pending", "waiting_for_capture", "succeeded", "canceled"}:
+            raise PaymentUnclear("unclear", latency)
+        if len(fact.payment_id) != 36:
+            raise PaymentUnclear("unclear", latency)
+        raw_description = body.get("description")
+        if raw_description is not None and raw_description != command.description:
+            raise PaymentUnclear("unclear", latency)
+        url = safe_payment_url(body.get("confirmation_url"))
+        return PaymentCreated(
+            fact.payment_id,
+            fact.status,
+            fact.amount_minor,
+            fact.currency,
+            latency,
+            url,
         )
 
 
@@ -455,6 +543,11 @@ async def default_reader() -> AsyncIterator[McpPaymentReader]:
 @asynccontextmanager
 async def default_refund_writer() -> AsyncIterator[McpRefundWriter]:
     yield McpRefundWriter(_live_caller())
+
+
+@asynccontextmanager
+async def default_payment_writer() -> AsyncIterator[McpPaymentWriter]:
+    yield McpPaymentWriter(_live_caller())
 
 
 @contextmanager

@@ -44,6 +44,9 @@ class ProposalCard(BaseModel):
     operation_state: str | None
     refund_id: str | None
     remote_status: str | None
+    kind: str = "refund"
+    confirmation_url: str | None = None
+    paid: bool = False
     notice: str = CARD_NOTICE
 
 

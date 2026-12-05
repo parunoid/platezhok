@@ -13,6 +13,7 @@ class PaymentFact:
     status: str
     amount_minor: int
     currency: str
+    confirmation_url: str | None = None
 
 
 @dataclass(frozen=True)

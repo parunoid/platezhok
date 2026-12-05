@@ -1,5 +1,7 @@
 import time
 import uuid
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, FastAPI, Request, UploadFile
@@ -8,12 +10,14 @@ from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, ValidationError, field_validator
 from sqlalchemy.orm import Session, sessionmaker
 
+from platezhok.application.payments import PaymentCreator
 from platezhok.config import AccessSettings
 from platezhok.domain.csv_import import CSV_MAX_BYTES, CsvDocument, csv_template
 from platezhok.domain.enums import OrderSource
 from platezhok.domain.errors import CsvRejected, OrderError
 from platezhok.domain.investigation import clean_message
 from platezhok.domain.orders import OrderContext, OrderDraft, RefundPolicy
+from platezhok.infrastructure.checkout import CheckoutGateway, execute_recovery, refresh_payment
 from platezhok.infrastructure.db import unit
 from platezhok.infrastructure.execution import RefundGateway
 from platezhok.infrastructure.identity import (
@@ -27,7 +31,11 @@ from platezhok.infrastructure.identity import (
     require_profile,
     select_profile,
 )
-from platezhok.infrastructure.mcp_gateway import default_reader, default_refund_writer
+from platezhok.infrastructure.mcp_gateway import (
+    default_payment_writer,
+    default_reader,
+    default_refund_writer,
+)
 from platezhok.infrastructure.models import Shop
 from platezhok.infrastructure.orders import (
     apply_upsert,
@@ -50,9 +58,9 @@ from platezhok.presentation.refunds import (
     approve_refund,
     proposal_card,
 )
-from platezhok.presentation.refunds import (
-    ReaderFactory as RefundReaderFactory,
-)
+from platezhok.presentation.refunds import ReaderFactory as RefundReaderFactory
+
+PaymentWriterFactory = Callable[[], AbstractAsyncContextManager[PaymentCreator]]
 
 COOKIE = "platezhok_session"
 CSRF_COOKIE = "platezhok_csrf"
@@ -103,6 +111,16 @@ _STATUS = {
     "stale": 409,
     "policy": 409,
     "incomplete": 409,
+    "missing_url": 409,
+    "partial": 409,
+    "price_changed": 409,
+    "not_allowed": 409,
+    "ambiguous": 409,
+    "unknown_status": 409,
+    "payment_unknown": 409,
+    "payment_failed": 409,
+    "not_recovery": 409,
+    "fulfillment": 409,
 }
 
 
@@ -237,6 +255,7 @@ def register_orders(
     investigators: Investigator | None = None,
     refund_readers: RefundReaderFactory | None = None,
     refund_writers: WriterFactory | None = None,
+    payment_writers: PaymentWriterFactory | None = None,
 ) -> None:
     limiter = LoginLimiter()
     router = APIRouter(prefix="/api/v1")
@@ -514,6 +533,21 @@ def register_orders(
             profile = require_profile(session, record, None)
             actor = user.username
             profile_id = profile.id
+        if RefundGateway(session_factory).kind(proposal_id, profile_id) == "recovery":
+            async with (refund_readers or default_reader)() as reader:
+                async with (payment_writers or default_payment_writer)() as writer:
+                    payload = await execute_recovery(
+                        CheckoutGateway(session_factory),
+                        reader,
+                        writer,
+                        proposal_id,
+                        profile_id=profile_id,
+                        actor=actor,
+                        version=body.version,
+                        context_current=body.context_current,
+                        now=now,
+                    )
+            return ProposalCard.model_validate(payload)
         return await approve_refund(
             session_factory,
             refund_readers or default_reader,
@@ -580,6 +614,28 @@ def register_orders(
             profile = require_profile(session, record, None)
             profile_id = profile.id
         return proposal_card(session_factory, proposal_id, profile_id)
+
+    @router.post("/proposals/{proposal_id}/refresh", response_model=ProposalCard)
+    async def refresh_proposal(
+        proposal_id: uuid.UUID,
+        request: Request,
+    ) -> ProposalCard:
+        if settings.app_mode == "demo":
+            raise OrderError("demo_mode")
+        now = datetime.now(UTC)
+        with unit(session_factory) as session:
+            _user, record = operator_write(session, request, now)
+            profile = require_profile(session, record, None)
+            profile_id = profile.id
+        async with (refund_readers or default_reader)() as reader:
+            payload = await refresh_payment(
+                CheckoutGateway(session_factory),
+                reader,
+                proposal_id,
+                profile_id=profile_id,
+                now=now,
+            )
+        return ProposalCard.model_validate(payload)
 
     app.include_router(router)
 

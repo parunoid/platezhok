@@ -4,7 +4,8 @@ from dataclasses import dataclass
 
 from platezhok.domain.enums import CaseState
 from platezhok.domain.orders import RefundPolicy, policy_allows
-from platezhok.domain.settlement import Settlement
+from platezhok.domain.recovery import RecoveryDecision, classify_recovery
+from platezhok.domain.settlement import PaymentFact, Settlement
 
 MAX_STEPS = 8
 MAX_CALLS = 16
@@ -68,6 +69,12 @@ def decide(
     amount_minor: int | None,
     order_id: str,
     checks_done: bool,
+    attempts: tuple[PaymentFact, ...] = (),
+    attempts_complete: bool = False,
+    order_amount_minor: int | None = None,
+    order_status: str = "unpaid",
+    fulfillment_status: str = "pending",
+    source: str = "api",
 ) -> Resolution:
     if requested not in _OUTCOMES or not checks_done or settlement is None:
         return _escalate(order_id, "incomplete")
@@ -94,6 +101,23 @@ def decide(
             None,
         )
     if requested == "recover_payment":
+        if attempts_complete and order_amount_minor is not None:
+            return _recovery_resolution(
+                order_id,
+                classify_recovery(
+                    order_amount_minor=order_amount_minor,
+                    currency="RUB",
+                    order_status=order_status,
+                    fulfillment_status=fulfillment_status,
+                    source=source,
+                    snapshot_current=snapshot_current,
+                    require_current_snapshot=(
+                        policy.require_current_snapshot if policy is not None else False
+                    ),
+                    attempts=attempts,
+                    complete=True,
+                ),
+            )
         if not settlement.recoverable:
             return _escalate(order_id, "not_recoverable")
         return Resolution(
@@ -129,6 +153,41 @@ def decide(
         None,
         amount_minor,
     )
+
+
+def _recovery_resolution(order_id: str, decision: RecoveryDecision) -> Resolution:
+    if decision.kind == "create":
+        return Resolution(
+            "recover_payment",
+            CaseState.RESOLVED.value,
+            (
+                f"По заказу {order_id} есть задолженность и нет другой действующей оплаты. "
+                "Новая оплата ещё не создана."
+            ),
+            None,
+            decision.amount_minor,
+        )
+    if decision.kind == "reuse":
+        return Resolution(
+            "recover_payment",
+            CaseState.RESOLVED.value,
+            (
+                f"По заказу {order_id} есть действующая ссылка на оплату. "
+                "Новый платёж не создаётся."
+            ),
+            None,
+            decision.amount_minor,
+            decision.payment_id,
+        )
+    if decision.kind == "fulfill":
+        return Resolution(
+            "escalate",
+            CaseState.ESCALATED.value,
+            f"Заказ {order_id} уже оплачен. Повторная оплата не предлагается.",
+            "fulfillment",
+            None,
+        )
+    return _escalate(order_id, decision.reason or "not_recoverable")
 
 
 def _escalate(order_id: str, reason: str) -> Resolution:

@@ -2,7 +2,7 @@
 
 Локальная документация называет списки `get_payments_list` и `get_refunds_list`. Этих имён на сервере нет, адаптер их не вызывает.
 
-Исполнитель сверки и агент не вызывают `create_payment`, `create_invoice` и `create_refund`: эти методы отвечают `mutations_closed` и не открывают MCP. Одобренный оператором возврат идёт отдельным путём и описан в [refunds.md](refunds.md).
+Исполнитель сверки и агент не вызывают `create_payment`, `create_invoice` и `create_refund`: эти методы отвечают `mutations_closed` и не открывают MCP. Одобренный оператором возврат описан в [refunds.md](refunds.md). Одобренное восстановление оплаты описано в [recovery.md](recovery.md).
 
 ## Параметры запроса
 

@@ -2,7 +2,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -19,13 +19,14 @@ from platezhok.application.refunds import (
 from platezhok.domain.enums import CaseState, OperationState, ProposalState
 from platezhok.domain.errors import OrderError
 from platezhok.domain.orders import OrderContext, RefundPolicy
+from platezhok.domain.recovery import PAYMENT_NOTICE, safe_payment_url
 from platezhok.domain.refunds import (
     CARD_NOTICE,
     acceptable_payment_id,
     marker_for,
     recheck_refund,
 )
-from platezhok.domain.settlement import RefundFact
+from platezhok.domain.settlement import ACTIVE_STATUSES, RefundFact
 from platezhok.infrastructure.db import unit
 from platezhok.infrastructure.evidence import record_reads
 from platezhok.infrastructure.identity import add_audit
@@ -278,6 +279,11 @@ class RefundGateway:
                 now,
             )
 
+    def kind(self, proposal_id: uuid.UUID, profile_id: uuid.UUID) -> str:
+        with unit(self._factory) as session:
+            proposal = _proposal(session, proposal_id, profile_id)
+            return proposal.kind or "refund"
+
     def card(self, proposal_id: uuid.UUID, profile_id: uuid.UUID) -> dict[str, object]:
         with unit(self._factory) as session:
             proposal = _proposal(session, proposal_id, profile_id)
@@ -310,7 +316,10 @@ class RefundGateway:
     def executing(self) -> tuple[StuckOperation, ...]:
         with unit(self._factory) as session:
             rows = session.scalars(
-                select(Operation).where(Operation.state == OperationState.EXECUTING.value)
+                select(Operation).where(
+                    Operation.state == OperationState.EXECUTING.value,
+                    or_(Operation.kind.is_(None), Operation.kind != "recovery"),
+                )
             ).all()
             return tuple(
                 StuckOperation(
@@ -461,6 +470,8 @@ def _insert_reservation(
     context_current: bool,
     now: datetime,
 ) -> ReservedRefund:
+    if proposal.kind == "recovery":
+        raise OrderError("not_refund")
     _ready(proposal, version, context_current, now)
     if session.scalar(select(Operation.id).where(Operation.proposal_id == proposal.id)):
         raise OrderError("already_decided")
@@ -488,9 +499,10 @@ def _insert_reservation(
             shop_id=proposal.shop_id,
             order_id=order_row_id,
             payment_id=payment_id,
-            state=OperationState.RESERVED.value,
-            amount_minor=amount,
-            marker=marker_for(operation_id),
+                    state=OperationState.RESERVED.value,
+                    amount_minor=amount,
+                    marker=marker_for(operation_id),
+                    kind="refund",
             created_at=now,
             updated_at=now,
         )
@@ -588,13 +600,25 @@ def _close(
 
 
 def _card(proposal: Proposal, external_id: str, operation: Operation | None) -> dict[str, object]:
+    kind = proposal.kind or "refund"
+    payment_id = proposal.payment_id
+    url = None
+    paid = False
+    notice = CARD_NOTICE
+    if operation is not None and operation.payment_id:
+        payment_id = operation.payment_id
+    if kind == "recovery":
+        notice = PAYMENT_NOTICE
+        paid = operation is not None and operation.remote_status == "succeeded"
+        if operation is not None and operation.remote_status in ACTIVE_STATUSES:
+            url = safe_payment_url(operation.confirmation_url)
     return {
         "id": proposal.id,
         "case_id": proposal.case_id,
         "order_id": external_id,
         "state": proposal.state,
         "version": proposal.version,
-        "payment_id": proposal.payment_id,
+        "payment_id": payment_id,
         "amount_minor": proposal.amount_minor,
         "currency": proposal.currency,
         "fingerprint": proposal.fingerprint,
@@ -603,7 +627,10 @@ def _card(proposal: Proposal, external_id: str, operation: Operation | None) -> 
         "operation_state": None if operation is None else operation.state,
         "refund_id": None if operation is None else operation.refund_id,
         "remote_status": None if operation is None else operation.remote_status,
-        "notice": CARD_NOTICE,
+        "kind": kind,
+        "confirmation_url": url,
+        "paid": paid,
+        "notice": notice,
     }
 
 

@@ -1,4 +1,5 @@
-from contextlib import asynccontextmanager
+from collections.abc import Callable
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from datetime import UTC, datetime
 from typing import Literal
 
@@ -9,9 +10,11 @@ from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
+from platezhok.application.payments import PaymentCreator
 from platezhok.application.ports import DatabaseProbe
 from platezhok.config import AccessSettings
 from platezhok.domain.errors import OrderError
+from platezhok.infrastructure.checkout import CheckoutGateway, reconcile_payments
 from platezhok.infrastructure.db import unit
 from platezhok.infrastructure.execution import RefundGateway, reconcile_executing
 from platezhok.infrastructure.identity import bootstrap
@@ -20,6 +23,8 @@ from platezhok.presentation.cases import Investigator
 from platezhok.presentation.refunds import ReaderFactory as RefundReaderFactory
 from platezhok.presentation.refunds import WriterFactory
 from platezhok.presentation.routes import register_orders
+
+PaymentWriterFactory = Callable[[], AbstractAsyncContextManager[PaymentCreator]]
 
 
 class LiveBody(BaseModel):
@@ -41,6 +46,7 @@ def create_app(
     investigators: Investigator | None = None,
     refund_readers: RefundReaderFactory | None = None,
     refund_writers: WriterFactory | None = None,
+    payment_writers: PaymentWriterFactory | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -64,6 +70,11 @@ def create_app(
                 try:
                     async with refund_readers() as reader:
                         await reconcile_executing(gateway, reader, datetime.now(UTC))
+                        await reconcile_payments(
+                            CheckoutGateway(session_factory),
+                            reader,
+                            datetime.now(UTC),
+                        )
                 except (OrderError, SQLAlchemyError):
                     pass
         yield
@@ -86,6 +97,7 @@ def create_app(
             investigators=investigators,
             refund_readers=refund_readers,
             refund_writers=refund_writers,
+            payment_writers=payment_writers,
         )
 
     @app.middleware("http")
